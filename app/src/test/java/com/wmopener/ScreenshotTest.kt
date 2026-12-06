@@ -66,12 +66,12 @@ class ScreenshotTest {
     /** Valeurs du Marché (données de démonstration) : prix récent, prix ancien (atténué), « — ». */
     @Test fun historyMarket() {
         val now = System.currentTimeMillis()
-        fun listing(r: String, n: String, v: Int) = org.json.JSONObject().put("rarity", r).put("name", n).put("price", v).put("label", "enchère actuelle")
-        Market.update(ctx, org.json.JSONObject().put("listings", org.json.JSONArray().put(listing("SR", "Marie Curie", 2400))), now - 2 * 86400_000L)
-        Market.update(ctx, org.json.JSONObject().put("listings", org.json.JSONArray()
-            .put(listing("L", "Soleil", 12500)).put(listing("C", "Origami", 15)).put(listing("C", "origami", 12))
+        fun listing(r: String, n: String, v: Int) = org.json.JSONObject().put("rarity", r).put("name", n).put("price", v).put("label", "dernier prix").put("status", "ok")
+        Market.update(ctx, org.json.JSONObject().put("results", org.json.JSONArray().put(listing("SR", "Marie Curie", 2400))), now - 2 * 86400_000L)
+        Market.update(ctx, org.json.JSONObject().put("results", org.json.JSONArray()
+            .put(listing("L", "Soleil", 12500)).put(listing("C", "Origami", 12))
             .put(listing("R", "Pompéi", 180)).put(listing("UR", "Titanic", 5200)).put(listing("C", "Abeille", 9))), now)
-        Prefs(ctx).apply { marketPrices = true; marketAt = now; marketTriedAt = now; marketSummary = "Marché : 7 annonces vues, 7 avec un prix lisible." }
+        Prefs(ctx).apply { marketPrices = true; marketAt = now; marketTriedAt = now; marketSummary = "Prix : 6 cartes cherchées, 6 prix lus, 0 sans vente." }
         shot(MainActivity.TAB_HISTORY, "historique_marche")
     }
 }

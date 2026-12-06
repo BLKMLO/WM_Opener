@@ -1,10 +1,10 @@
 ## WM Opener 1.5.0
 
 - **Historique plus lisible** : une ligne par carte (rareté, puis nom), au lieu de toutes les cartes à la suite.
-- **Valeur sur le Marché** (expérimental, désactivée par défaut ; interrupteur en haut de l'onglet Historique) : à droite de chaque carte, le prix le plus bas parmi les annonces lues sur le Marché (/marketplace). « — » = carte pas vue en vente. Un prix atténué vient d'un relevé plus ancien.
-  - Lecture seule : l'appli ouvre le Marché en arrière-plan et lit la page, sans aucun clic.
-  - Relevé à l'activation, puis après un passage qui ouvre des paquets (au plus toutes les 30 min). « détails › » permet aussi d'actualiser.
-  - La mise en page du Marché n'a jamais été vue (page réservée aux comptes connectés) : la lecture des prix repose sur des suppositions. « détails › » montre ce qui a été lu, avec un échantillon de la page, à envoyer s'il n'y a pas de prix ou si les prix sont faux.
+- **Valeur sur le Marché** (expérimental, désactivée par défaut ; interrupteur en haut de l'onglet Historique) : à droite de chaque carte, son dernier prix. L'appli ouvre la Collection en arrière-plan, touche la carte, puis l'onglet « Marché » de sa fiche, et lit le prix. Aucun achat, aucune vente, aucune enchère.
+  - « — » : prix pas encore relevé, carte jamais vendue, ou fiche illisible (le détail s'affiche en touchant une entrée). Un prix grisé a plus de 24 h.
+  - Relevé à l'activation, puis après un passage qui ouvre des paquets (au plus toutes les 30 min, 20 cartes au plus, les plus récentes d'abord). Un prix est relu au bout de 6 h. « détails › Actualiser » lance un relevé à la main.
+  - La Collection et la fiche d'une carte n'ont jamais été vues (pages réservées aux comptes connectés) : la lecture repose sur des suppositions. « détails › » montre ce qui a été lu, carte par carte, et décrit la page en cas d'échec. À envoyer si les prix manquent ou sont faux.
 
 ---
 

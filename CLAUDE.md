@@ -149,17 +149,21 @@ Préférences : ne jamais inventer de chiffre, signaler les données manquantes,
   Seule option réaliste : ouverture quand l'appli est au premier plan.
 
 - 2026-12-06 : 1.5.0 (versionCode 14). Historique : une ligne par carte (`cardRow` dans MainActivity, conteneur
-  `cardList`). Valeur sur le Marché, désactivable (`Prefs.marketPrices`, false par défaut) : Marché = `/marketplace`
-  (307 vers /login sans session ; /market et /marche en 404). Le code public du site (notifications
-  `marketplace_outbid`, `marketplace_auction_won/sold/unsold`, `marketplace_wishlist_listed`, lien `/marketplace/{auction_id}`)
-  montre que c'est un système d'**enchères**. DOM du Marché **inconnu**. `assets/market.js` (lecture seule, aucun clic) :
-  annonce = plus grand parent d'un badge rareté sans autre badge ni nav/header ; nom = 1er titre ; prix = « N W »,
-  sinon nombre après un libellé (enchère actuelle, prix de départ…), sinon nombre à côté d'une icône de pièce ; sinon
-  rien. Défilement pour charger plus (8 fois max). `Market.kt` : `filesDir/prices.json`, clé rareté|nom normalisé,
-  prix minimum du relevé, ancien prix gardé (affiché atténué). `OpenerWorker.readMarket` (tâche `wm_market`, verrou
-  `busy`, retry si occupé) : à l'activation, via « détails › Actualiser », et après un passage avec paquets si le dernier
-  essai date de plus de 30 min. Compte rendu dans `Prefs.marketSummary/marketDetail` (échantillon des annonces).
-  Maquettes Playwright (3 variantes) OK ; non testé sur le vrai site.
+  `cardList`). Valeur sur le Marché, désactivable (`Prefs.marketPrices`, false par défaut). Marché général = `/marketplace`
+  (enchères : notifications `marketplace_outbid`, `marketplace_auction_won/sold` dans le code public). Première version
+  (lecture des annonces de /marketplace) remplacée avant release : l'utilisatrice indique qu'il suffit de **cliquer sur
+  la carte et regarder l'onglet « Marché »**, qui donne le dernier prix. `assets/market.js` : ouvre `/collection`
+  (307 vers /login sans session), saisit le nom dans le champ de recherche s'il existe (sinon défilement), clique la
+  carte (titre au nom exact, badge de même rareté), clique l'onglet « Marché » (role=tab ou bouton, jamais dans
+  nav/header/footer ni lien /marketplace), lit « dernier prix|dernière vente|vendue pour|prix … N » ou « N W », ou
+  « aucune vente / pas encore vendue », puis ferme (Échap, bouton Fermer/x, ou history.back si la fiche est une page).
+  Libellés courts d'achat/vente/enchère/favori jamais cliqués. DOM de la Collection et de la fiche **inconnus**.
+  `Market.kt` : `filesDir/prices.json`, clé rareté|nom normalisé, v = prix, -1 = aucune vente, -2 = non lu (introuvable,
+  onglet absent…). `Market.toCheck` : cartes de l'historique sans prix ou relevées il y a plus de 6 h, 20 max ; « Actualiser »
+  (force) relit aussi les -2. `OpenerWorker.readMarket` (tâche `wm_market`, verrou `busy`) : à l'activation, à la main, et
+  après un passage avec paquets si le dernier essai a plus de 30 min. Budget 4 min. Compte rendu dans
+  `Prefs.marketSummary/marketDetail`. Maquettes Playwright (fiche en dialogue avec recherche ; fiche en page sans
+  recherche) OK ; non testé sur le vrai site.
 
 ## À faire / pistes
 - Ajuster `market.js` d'après le compte rendu « Valeur sur le Marché › détails » envoyé par l'utilisatrice.

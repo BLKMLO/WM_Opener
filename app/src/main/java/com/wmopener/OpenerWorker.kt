@@ -38,7 +38,7 @@ class OpenerWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx
             // Relevé du Marché : après une ouverture en cours, on réessaie plus tard.
             if (!AutoOpener.busy.compareAndSet(false, true)) return if (runAttemptCount < 5) Result.retry() else Result.success()
             try {
-                val r = withContext(Dispatchers.Main) { AutoOpener.readMarket(ctx) }
+                val r = withContext(Dispatchers.Main) { AutoOpener.readMarket(ctx, inputData.getBoolean(KEY_FORCE, false)) }
                 AutoOpener.recordMarket(ctx, r)
             } finally { AutoOpener.busy.set(false) }
             return Result.success()
@@ -97,6 +97,7 @@ class OpenerWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx
         private const val KEY_WATCHDOG = "watchdog"
         private const val MARKET = "wm_market"
         private const val KEY_MARKET = "market"
+        private const val KEY_FORCE = "force"
         private const val MARKET_MIN_GAP_MS = 30 * 60 * 1000L
 
         private val constraints = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
@@ -148,12 +149,12 @@ class OpenerWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx
         }
 
         /** Relevé du Marché (lecture seule) dans une tâche à part. */
-        fun readMarket(context: Context, policy: ExistingWorkPolicy = ExistingWorkPolicy.KEEP) {
+        fun readMarket(context: Context, policy: ExistingWorkPolicy = ExistingWorkPolicy.KEEP, force: Boolean = false) {
             WorkManager.getInstance(context).enqueueUniqueWork(
                 MARKET, policy,
                 OneTimeWorkRequestBuilder<OpenerWorker>()
                     .setConstraints(constraints)
-                    .setInputData(workDataOf(KEY_MARKET to true))
+                    .setInputData(workDataOf(KEY_MARKET to true, KEY_FORCE to force))
                     .setBackoffCriteria(androidx.work.BackoffPolicy.LINEAR, 30, TimeUnit.SECONDS)
                     .build()
             )

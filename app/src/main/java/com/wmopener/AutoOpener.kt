@@ -162,12 +162,17 @@ object AutoOpener {
      * Relevé du Marché en arrière-plan (lecture seule, assets/market.js). À appeler sur le
      * thread principal, sous le verrou `busy`.
      */
-    suspend fun readMarket(context: Context): JSONObject {
+    suspend fun readMarket(context: Context, force: Boolean = false): JSONObject {
+        val cards = Market.toCheck(context, force)
+        if (cards.isEmpty()) return JSONObject().put("ok", false).put("reason", "nothing")
         val h = Headless(context)
         val done = CompletableDeferred<JSONObject>()
         h.webView.addJavascriptInterface(Bridge({ h.webView }) { done.complete(it) }, "WMBridge")
         val script = context.assets.open("market.js").bufferedReader().use { it.readText() }
-            .replace("__WM_CFG__", JSONObject().toString())
+            .replace("__WM_CFG__", JSONObject()
+                .put("budgetMs", MARKET_BUDGET_MS)
+                .put("cards", org.json.JSONArray().apply { cards.forEach { put(JSONObject().put("rarity", it.rarity).put("name", it.name)) } })
+                .toString())
         var injected = false
         h.webView.webViewClient = object : SiteClient(context, external = false) {
             override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
@@ -187,8 +192,10 @@ object AutoOpener {
         return r
     }
 
-    const val MARKET_URL = "https://www.wiki-masters.com/marketplace"
-    private const val MARKET_TIMEOUT_MS = 3 * 60 * 1000L
+    /** Les fiches des cartes s'ouvrent depuis la Collection (onglet « Marché » = dernier prix). */
+    const val MARKET_URL = "https://www.wiki-masters.com/collection"
+    private const val MARKET_BUDGET_MS = 4 * 60 * 1000L
+    private const val MARKET_TIMEOUT_MS = 6 * 60 * 1000L
 
     /** Ouverture en arrière-plan. À appeler sur le thread principal. */
     suspend fun runHeadless(context: Context, onProgress: (Int) -> Unit = {}): JSONObject {
@@ -293,17 +300,27 @@ object AutoOpener {
         val summary = Market.summarize(r)
         prefs.marketTriedAt = System.currentTimeMillis()
         if (r.optBoolean("ok")) { Market.update(context, r); prefs.marketAt = System.currentTimeMillis() }
+        if (r.optString("reason") == "nothing") { prefs.marketSummary = summary; return summary }
         val detail = buildString {
-            fun lines(k: String) = r.optJSONArray(k)?.let { a -> (0 until a.length()).map { a.optString(it) } }.orEmpty()
-            r.optJSONArray("listings")?.let { a ->
-                if (a.length() > 0) append("Exemples lus :\n")
-                for (i in 0 until minOf(a.length(), 8)) a.optJSONObject(i)?.let {
-                    append("· ${it.optString("rarity")} ${it.optString("name")} → ${it.optLong("price")} (${it.optString("how")} « ${it.optString("label")} »)\n")
+            r.optJSONArray("results")?.let { a ->
+                if (a.length() > 0) append("Cartes cherchées :\n")
+                for (i in 0 until a.length()) a.optJSONObject(i)?.let {
+                    append("· ${it.optString("rarity")} ${it.optString("name")} → ")
+                    append(when (it.optString("status")) {
+                        "ok" -> "${Market.format(it.optLong("price"))} (« ${it.optString("label")} »)"
+                        "none" -> "aucune vente (« ${it.optString("label")} »)"
+                        "notfound" -> "introuvable dans la Collection"
+                        "notab" -> "onglet Marché introuvable"
+                        "noprice" -> "prix non repéré"
+                        else -> it.optString("status")
+                    }).append('\n')
                 }
             }
-            lines("samples").takeIf { it.isNotEmpty() }?.let { append("\nAnnonces (échantillon) :\n"); it.forEach { s -> append("· ").append(s).append('\n') } }
-            lines("trace").takeIf { it.isNotEmpty() }?.let { append("\nDéroulé :\n"); it.forEach { s -> append("· ").append(s).append('\n') } }
-            append("\nPage : ").append(r.optString("url"))
+            r.optJSONArray("trace")?.let { t ->
+                if (t.length() > 0) append("\nDéroulé :\n")
+                for (i in 0 until t.length()) append("· ").append(t.optString(i)).append('\n')
+            }
+            if (r.has("url")) append("\nPage : ").append(r.optString("url"))
         }
         prefs.marketSummary = summary
         prefs.marketDetail = detail

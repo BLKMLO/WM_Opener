@@ -1,147 +1,191 @@
-// Lecture du Marché (wiki-masters.com/marketplace), en lecture seule : aucun clic.
+// Dernier prix des cartes, lu sur leur fiche (onglet « Marché »), depuis la Collection.
 //
-// Ce qu'on sait (2026-12-06) : le Marché est à /marketplace (réservé aux comptes connectés) et
-// fonctionne par enchères (notifications « marketplace_outbid », « auction_won », « auction_sold »
-// dans le code public du site). Sa mise en page n'a jamais été vue : les règles ci-dessous sont
-// des suppositions, et le rapport contient un échantillon de la page pour les ajuster.
+// Ce qu'on sait (2026-12-06) : d'après l'utilisatrice, il suffit de cliquer sur une carte puis de
+// regarder l'onglet « Marché » de la fiche, qui donne le dernier prix. La Collection est à
+// /collection (réservée aux comptes connectés). La mise en page de la Collection et de la fiche n'a
+// jamais été vue : les règles ci-dessous sont des suppositions, et le rapport décrit la page en cas
+// d'échec pour les ajuster.
 //
-// Pour chaque badge de rareté (style var(--color-rarity-xx), comme sur les autres pages) :
-//   annonce = plus grand bloc parent qui ne contient que ce badge ;
-//   nom = premier titre du bloc ;
-//   prix = 1) nombre suivi de « W », 2) nombre après un libellé (prix, enchère, mise, offre…),
-//          3) nombre seul à côté d'une icône de pièce. Sinon : pas de prix (jamais deviné).
+// Clics effectués, et seulement ceux-là : la carte cherchée, l'onglet « Marché » de sa fiche, la
+// fermeture de la fiche. Saisie du nom dans le champ de recherche s'il existe. Un élément dont le
+// libellé évoque un achat, une vente, une enchère ou un favori n'est jamais cliqué.
 (async function (cfg) {
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const report = (o) => { try { window.WMBridge.report(JSON.stringify(o)); } catch (e) {} };
+  const progress = (o) => { try { window.WMBridge.progress(JSON.stringify(o)); } catch (e) {} };
   const trace = [];
-  const log = (s) => { trace.push(s); if (trace.length > 40) trace.shift(); };
+  const log = (s) => { trace.push(s); if (trace.length > 60) trace.shift(); };
   const clean = (s) => (s || "").replace(/[\s  ]+/g, " ").trim();
-  const pageText = () => clean(document.body && document.body.innerText);
+  const norm = (s) => clean(s).normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+  const start = Date.now();
+  const budget = cfg.budgetMs || 150000;
+  const NEVER = /achet|acheter|buy|pay|vend|vente|sell|enchér|encher|bid|mise|offre|favori|défausse|defausse|échange|echange|supprim/i;
 
-  const RARITY = /^(C|PC|R|SR|UR|L)$/;
-  const badges = () => [...document.querySelectorAll("div,span")].filter((b) =>
-    !b.children.length && RARITY.test((b.textContent || "").trim()) &&
-    /rarity/i.test((b.getAttribute("style") || "") + " " + (b.getAttribute("class") || "")));
+  const label = (el) => clean(el.innerText || el.textContent) || el.getAttribute("aria-label") || el.getAttribute("title") || "";
+  const visible = (el) => {
+    const r = el.getBoundingClientRect();
+    const cs = getComputedStyle(el);
+    return r.width > 0 && r.height > 0 && cs.visibility !== "hidden" && cs.display !== "none";
+  };
+  const inChrome = (el) => !!el.closest("nav,header,footer");
+  const dialog = () => [...document.querySelectorAll("[role=dialog],[aria-modal=true],dialog[open]")].filter(visible).pop() || null;
+  const safeClick = (el, what) => {
+    const t = label(el);
+    // Libellé court seulement : une carte entière contient sa description, qui peut contenir ces mots.
+    if (t.length < 40 && NEVER.test(t) && !/^march[ée]$/i.test(t)) { log(`clic refusé (${what}) : « ${t.slice(0, 40)} »`); return false; }
+    el.click();
+    return true;
+  };
 
-  // « 1 250 », « 1.250 », « 1,2k » → entier ; null si illisible.
+  // Nombres : « 1 250 », « 1.250 », « 1,2k ».
+  const NUM = "(\\d{1,3}(?:[ \\u00a0\\u202f.,]\\d{3})+|\\d+(?:[.,]\\d+)?\\s*k\\b|\\d+)";
   const num = (s) => {
     const k = s.match(/^(\d+(?:[.,]\d+)?)\s*k$/i);
     if (k) return Math.round(parseFloat(k[1].replace(",", ".")) * 1000);
     const d = s.replace(/[\s.,  ]/g, "");
     return /^\d{1,9}$/.test(d) ? parseInt(d, 10) : null;
   };
-  const NUM = "(\\d{1,3}(?:[ \\u00a0\\u202f.,]\\d{3})+|\\d+(?:[.,]\\d+)?\\s*k\\b|\\d+)";
-  const LABELS = "enchère actuelle|enchere actuelle|meilleure offre|prix de départ|mise de départ|achat immédiat|prix|enchère|enchere|mise|offre|actuelle|départ|depart|achat immédiat|achat direct|acheter|buy ?now|bid|price";
+  const LABELS = "dernier prix|dernière vente|derniere vente|dernier achat|vendue? (?:pour|à|a)|prix moyen|prix";
+  const reLabel = new RegExp("(" + LABELS + ")[^\\d]{0,40}?" + NUM, "i");
   const reW = new RegExp(NUM + "\\s*W\\b");
-  const reLabel = new RegExp("(" + LABELS + ")[^\\d]{0,30}?" + NUM, "i");
-  const COIN = /coin|coins|wallet|currency|monnaie|piece|pièce|banknote|dollar|euro/i;
+  const NONE = /aucune vente|jamais (?:été )?vendue?|pas encore (?:de vente|vendue?)|aucune transaction|aucun prix|pas de prix|no sales?/i;
 
-  const iconNames = (el) => [...el.querySelectorAll("svg[class*='lucide-']")]
-    .map((s) => ((s.getAttribute("class") || "").match(/lucide-([a-z0-9-]+)/g) || [])
-      .map((x) => x.slice(7)).filter((x) => x !== "icon").pop())
-    .filter(Boolean);
+  // Description d'une zone, pour ajuster les règles en cas d'échec.
+  const outline = (el) => {
+    const btns = [...el.querySelectorAll("button,[role=tab],a[href]")].filter(visible).slice(0, 25)
+      .map((b) => (b.getAttribute("role") === "tab" ? "tab:" : "") + label(b).slice(0, 30));
+    return `boutons ${JSON.stringify(btns)} texte « ${clean(el.innerText).slice(0, 400)} »`;
+  };
 
-  // Nombre seul dont le voisin est une icône de pièce (svg lucide ou image).
-  const coinNumber = (box) => {
-    for (const e of box.querySelectorAll("*")) {
-      if (e.children.length) continue;
-      const t = clean(e.textContent);
-      if (!/^\d[\d .,  ]*k?$/i.test(t)) continue;
-      const near = [e.previousElementSibling, e.nextElementSibling, e.parentElement]
-        .filter(Boolean).map((n) => {
-          const svg = n.tagName.toLowerCase() === "svg" ? n : n.querySelector && n.querySelector("svg,img");
-          if (!svg) return "";
-          return (svg.getAttribute("class") || "") + " " + (svg.getAttribute("alt") || "") + " " + (svg.getAttribute("src") || "");
-        }).join(" ");
-      if (COIN.test(near) && num(t) !== null) return { price: num(t), how: "icône", label: near.match(COIN)[0] };
+  const onCollection = () => /^\/collection/.test(location.pathname);
+  const searchBox = () => [...document.querySelectorAll("input")].filter(visible).find((i) =>
+    i.type === "search" || /recherch|cherch|search|filtr|nom/i.test((i.placeholder || "") + " " + (i.getAttribute("aria-label") || "")));
+  const setInput = (el, v) => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(el, v);
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+  };
+
+  // Carte de la Collection : titre au nom exact, de préférence avec le badge de la même rareté.
+  const findCard = (name, rarity) => {
+    const want = norm(name);
+    const hits = [...document.querySelectorAll("h1,h2,h3,h4")]
+      .filter((h) => norm(h.textContent) === want && !inChrome(h) && !(dialog() && dialog().contains(h)));
+    let best = null;
+    for (const h of hits) {
+      let block = h.parentElement;
+      for (let k = 0; k < 6 && block && !block.querySelector("[style*='rarity']"); k++) block = block.parentElement;
+      const badge = block && block.querySelector("[style*='rarity']");
+      const ok = badge && clean(badge.textContent) === rarity;
+      const target = h.closest("button,a[href],[role=button]") || (block && block.closest("button,a[href],[role=button]")) || block || h;
+      if (ok) return target;
+      best = best || target;
     }
+    return best;
+  };
+
+  const marketTab = () => {
+    const scope = dialog() || document;
+    const all = [...scope.querySelectorAll("[role=tab],button,a,div,span")]
+      .filter((e) => /^march[ée]$/i.test(label(e)) && visible(e) && !inChrome(e) &&
+        !(e.tagName === "A" && /\/marketplace/.test(e.getAttribute("href") || "")));
+    return all.find((e) => e.getAttribute("role") === "tab") || all.find((e) => e.tagName === "BUTTON") ||
+      all.find((e) => !e.querySelector("*")) || all[0] || null;
+  };
+
+  const readPrice = (scope) => {
+    const panel = (scope.querySelector && [...scope.querySelectorAll("[role=tabpanel]")].filter(visible).pop()) || scope;
+    const text = clean(panel.innerText || panel.textContent);
+    let m = text.match(reLabel);
+    if (m && num(m[2]) !== null) return { price: num(m[2]), label: clean(m[1]).toLowerCase() };
+    m = text.match(reW);
+    if (m && num(m[1]) !== null) return { price: num(m[1]), label: "W" };
+    if (NONE.test(text)) return { price: null, label: clean(text.match(NONE)[0]).toLowerCase() };
     return null;
   };
 
-  const priceOf = (box) => {
-    const text = clean(box.innerText || box.textContent);
-    let m = text.match(reW);
-    if (m && num(m[1]) !== null) {
-      const lab = text.slice(0, m.index).match(new RegExp("(" + LABELS + ")[^\\d]{0,30}$", "i"));
-      return { price: num(m[1]), how: "W", label: lab ? clean(lab[1]).toLowerCase() : "W" };
+  const closeDetail = async (url) => {
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true }));
+    (document.activeElement || document.body).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true }));
+    await sleep(400);
+    const d = dialog();
+    if (d) {
+      const x = [...d.querySelectorAll("button,[role=button]")].find((b) =>
+        /fermer|close|retour|back/i.test(label(b) + " " + (b.getAttribute("aria-label") || "")) ||
+        /lucide-(x|arrow-left|chevron-left)\b/.test(b.querySelector("svg") ? b.querySelector("svg").getAttribute("class") || "" : ""));
+      if (x) x.click();
+      await sleep(500);
     }
-    m = text.match(reLabel);
-    if (m && num(m[2]) !== null) return { price: num(m[2]), how: "libellé", label: clean(m[1]).toLowerCase() };
-    return coinNumber(box);
+    // Fiche ouverte comme une page : retour à la Collection.
+    const path = new URL(url).pathname;
+    if (location.pathname !== path) { history.back(); for (let t = 0; t < 20 && location.pathname !== path; t++) await sleep(250); await sleep(800); }
   };
 
-  // On remonte tant que le parent ne contient pas d'autre badge, ni la barre du site (compteur W).
-  const listingOf = (badge, all) => {
-    let box = badge.parentElement;
-    for (;;) {
-      const p = box.parentElement;
-      if (!p || p === document.body || p.tagName === "MAIN" || p.querySelector("nav,header")) break;
-      if (all.filter((x) => p.contains(x)).length > 1) break;
-      box = p;
-    }
-    return box;
-  };
-
-  // Plan d'un bloc, pour le diagnostic : texte, icônes, images.
-  const outline = (el, max) => {
-    const imgs = [...el.querySelectorAll("img")].slice(0, 4).map((i) => (i.getAttribute("alt") || "") + " " + (i.getAttribute("src") || "").slice(0, 50));
-    return `<${el.tagName.toLowerCase()} class="${(el.getAttribute("class") || "").slice(0, 60)}"> texte « ${clean(el.innerText || el.textContent).slice(0, max)} »` +
-      ` icônes ${JSON.stringify(iconNames(el).slice(0, 10))} images ${JSON.stringify(imgs)}`;
-  };
-
-  const verifying = () => /vérification rapide|bien humain|verify (that )?you are human/i.test(pageText());
+  const verifying = () => /vérification rapide|bien humain|verify (that )?you are human/i.test(clean(document.body.innerText));
 
   try {
     if (/^\/(login|signup|inscription)/.test(location.pathname)) return report({ ok: false, reason: "login", url: location.href });
-    if (!/^\/marketplace/.test(location.pathname)) return report({ ok: false, reason: "page", url: location.href });
-
     for (let t = 0; t < 45 && verifying(); t++) await sleep(1000);
     if (verifying()) return report({ ok: false, reason: "verification", url: location.href, trace });
+    if (!onCollection()) return report({ ok: false, reason: "page", url: location.href });
 
-    // Attente des annonces (au plus 25 s), puis défilement tant que de nouvelles arrivent.
-    let n = 0, stable = 0;
-    for (let t = 0; t < 50 && stable < 6; t++) {
-      await sleep(500);
-      const k = badges().length;
-      if (k > 0 && k === n) stable++; else stable = 0;
-      n = k;
-    }
-    log(`annonces au chargement : ${n}`);
-    for (let s = 0; s < 8 && n > 0; s++) {
-      window.scrollTo(0, document.documentElement.scrollHeight);
-      document.querySelectorAll("main,[class*='overflow-y']").forEach((e) => { e.scrollTop = e.scrollHeight; });
-      await sleep(1500);
-      const k = badges().length;
-      if (k <= n) break;
-      log(`défilement ${s + 1} : ${k} annonces`);
-      n = k;
-    }
+    // Chargement de la Collection (au plus 20 s).
+    for (let t = 0; t < 40 && !document.querySelector("[style*='rarity']"); t++) await sleep(500);
+    await sleep(1000);
+    const home = location.href;
+    const box = searchBox();
+    log(`collection : ${document.querySelectorAll("[style*='rarity']").length} cartes affichées, recherche ${box ? "« " + (box.placeholder || box.type) + " »" : "absente"}`);
+    if (!document.querySelector("[style*='rarity']")) log("page : " + outline(document.body));
 
-    const listings = [];
-    let unpriced = 0;
-    const samples = [];
-    const all = badges();
-    all.forEach((b) => {
-      const box = listingOf(b, all);
-      const h = box.querySelector("h1,h2,h3,h4");
-      const name = h && clean(h.textContent);
-      if (!name) return;
-      const p = priceOf(box);
-      if (samples.length < 2) samples.push(outline(box, 300));
-      if (!p) { unpriced++; return; }
-      listings.push({ rarity: b.textContent.trim(), name, price: p.price, how: p.how, label: p.label });
-    });
+    const results = [];
+    let diag = 0;
+    for (const c of cfg.cards || []) {
+      if (Date.now() - start > budget) { log("temps écoulé : arrêt"); break; }
+      const res = { rarity: c.rarity, name: c.name, status: "notfound", price: null, label: "" };
+      results.push(res);
 
-    const hows = {};
-    listings.forEach((l) => { hows[l.how + " « " + l.label + " »"] = (hows[l.how + " « " + l.label + " »"] || 0) + 1; });
-    if (Object.keys(hows).length) log("prix trouvés par : " + JSON.stringify(hows));
-    if (!badges().length) {
-      // Aucune carte reconnue : description de la page pour comprendre sa structure.
-      log("titres : " + JSON.stringify([...document.querySelectorAll("h1,h2,h3")].slice(0, 8).map((h) => clean(h.textContent).slice(0, 40))));
-      log("champs : " + JSON.stringify([...document.querySelectorAll("input,select")].slice(0, 6).map((i) => i.getAttribute("placeholder") || i.name || i.type)));
-      log("texte : « " + pageText().slice(0, 500) + " »");
+      const sb = searchBox();
+      if (sb) { setInput(sb, c.name); await sleep(1200); }
+      let card = findCard(c.name, c.rarity);
+      // Sans recherche : défilement pour charger plus de cartes.
+      for (let s = 0; !card && !sb && s < 10; s++) {
+        window.scrollTo(0, document.documentElement.scrollHeight);
+        await sleep(900);
+        card = findCard(c.name, c.rarity);
+      }
+      if (!card) { log(`${c.name} : introuvable dans la Collection`); continue; }
+
+      card.scrollIntoView({ block: "center" });
+      if (!safeClick(card, "carte")) { res.status = "refused"; continue; }
+      let tab = null;
+      for (let t = 0; t < 16 && !tab; t++) { await sleep(500); tab = marketTab(); }
+      if (!tab) {
+        res.status = "notab";
+        log(`${c.name} : onglet « Marché » introuvable`);
+        if (diag++ < 2) log("fiche : " + outline(dialog() || document.body));
+        await closeDetail(home);
+        continue;
+      }
+      safeClick(tab, "onglet");
+      let p = null;
+      for (let t = 0; t < 16 && !p; t++) { await sleep(500); p = readPrice(dialog() || document.querySelector("main") || document.body); }
+      if (/^\/marketplace/.test(location.pathname)) log(`${c.name} : le clic a mené au Marché général`);
+      if (!p) {
+        res.status = "noprice";
+        log(`${c.name} : prix non repéré dans l'onglet`);
+        if (diag++ < 2) log("onglet Marché : " + outline(dialog() || document.querySelector("main") || document.body));
+      } else if (p.price === null) {
+        res.status = "none"; res.label = p.label;
+      } else {
+        res.status = "ok"; res.price = p.price; res.label = p.label;
+      }
+      progress({ done: results.length });
+      await closeDetail(home);
+      if (location.pathname !== new URL(home).pathname) { log("retour à la Collection impossible : arrêt"); break; }
     }
-    report({ ok: true, url: location.href, seen: badges().length, unpriced, listings, samples, trace });
+    const count = (s) => results.filter((r) => r.status === s).length;
+    log(`bilan : ${count("ok")} prix, ${count("none")} sans vente, ${count("notfound")} introuvables, ${count("notab") + count("noprice") + count("refused")} non lus`);
+    report({ ok: true, url: location.href, results, trace });
   } catch (e) {
     report({ ok: false, reason: "error", error: String(e), trace, url: location.href });
   }

@@ -556,7 +556,7 @@ class MainActivity : Activity() {
     /** Prix relevés, relus une fois par rafraîchissement de la liste (null = fonction coupée). */
     private var prices: Map<String, Price>? = null
 
-    /** Ligne d'une carte : rareté · nom · valeur sur le Marché (« — » si non vue en vente). */
+    /** Ligne d'une carte : rareté · nom · dernier prix sur le Marché (« — » si inconnu). */
     private fun cardRow(c: Card): View = LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = android.view.Gravity.CENTER_VERTICAL
@@ -575,11 +575,11 @@ class MainActivity : Activity() {
         prices?.let { map ->
             val p = Market.lookup(map, c)
             addView(TextView(context).apply {
-                text = p?.let { Market.format(it.price) } ?: "—"
+                text = p?.takeIf { it.sold }?.let { Market.format(it.price) } ?: "—"
                 typeface = Typeface.MONOSPACE
                 textSize = 12f
-                // Prix vu au dernier relevé : lisible ; prix plus ancien : atténué.
-                setTextColor(getColor(if (p != null && p.time >= prefs.marketAt - 60_000) R.color.muted else R.color.faint))
+                // Prix relevé dans les dernières 24 h : lisible ; plus ancien : atténué.
+                setTextColor(getColor(if (p != null && p.sold && System.currentTimeMillis() - p.time < 24 * 3600_000L) R.color.muted else R.color.faint))
                 setPadding(dp(10), 0, 0, 0)
             }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
@@ -602,7 +602,12 @@ class MainActivity : Activity() {
                         append("· ${c.rarity} ${c.name}")
                         prices?.let { map ->
                             val pr = Market.lookup(map, c)
-                            append(if (pr == null) "  — pas vue en vente" else "  ${Market.format(pr.price)} (${pr.label.ifBlank { "prix" }}, ${dayTime(pr.time)})")
+                            append(when {
+                                pr == null -> "  — prix pas encore relevé"
+                                pr.price == -1L -> "  — aucune vente (${dayTime(pr.time)})"
+                                pr.price < 0 -> "  — prix non lu (${dayTime(pr.time)})"
+                                else -> "  ${Market.format(pr.price)} (${pr.label.ifBlank { "prix" }}, ${dayTime(pr.time)})"
+                            })
                         }
                         append('\n')
                     }
@@ -657,7 +662,7 @@ class MainActivity : Activity() {
         prices = if (prefs.marketPrices) Market.all(this) else null
         findViewById<TextView>(R.id.marketInfo).text = when {
             !prefs.marketPrices -> "Désactivée"
-            marketRunning -> "Relevé du Marché en cours…"
+            marketRunning -> "Relevé des prix en cours…"
             prefs.marketAt > 0 -> "Relevé ${dayTime(prefs.marketAt)} · détails ›"
             prefs.marketSummary.isNotBlank() -> "Pas encore de prix · détails ›"
             else -> "Pas encore de relevé · toucher pour lancer"
@@ -676,11 +681,12 @@ class MainActivity : Activity() {
 
     private fun showMarket() {
         val body = buildString {
-            append("Prix le plus bas parmi les annonces lues sur le Marché (/marketplace), sans aucun clic. ")
-            append("« — » : carte pas vue en vente au moment du relevé. Prix atténué : relevé plus ancien.\n")
-            append("Le Marché fonctionne par enchères : le prix lu peut être une enchère en cours, ")
-            append("le libellé lu est indiqué en touchant une entrée de l'historique.\n\n")
-            append("Relevé automatique après un passage qui ouvre des paquets, au plus toutes les 30 min.\n\n")
+            append("Dernier prix de chaque carte, lu sur sa fiche : l'appli ouvre la Collection en arrière-plan, ")
+            append("touche la carte, puis l'onglet « Marché ». Aucun achat, aucune vente, aucune enchère.\n")
+            append("« — » : prix pas encore relevé, carte jamais vendue ou fiche illisible (détail en touchant une entrée). ")
+            append("Prix atténué : relevé il y a plus de 24 h.\n\n")
+            append("Relevé automatique après un passage qui ouvre des paquets, au plus toutes les 30 min, ")
+            append("20 cartes au plus par relevé (les plus récentes d'abord). Un prix est relu au bout de 6 h.\n\n")
             if (prefs.marketSummary.isBlank()) append("Aucun relevé pour l'instant.")
             else {
                 append("Dernier relevé (${dayTime(prefs.marketTriedAt)}) : ").append(prefs.marketSummary).append("\n\n")
@@ -692,8 +698,8 @@ class MainActivity : Activity() {
             .setMessage(body)
             .setPositiveButton("Actualiser") { _, _ ->
                 if (marketRunning) return@setPositiveButton
-                OpenerWorker.readMarket(this, androidx.work.ExistingWorkPolicy.KEEP)
-                toast("Relevé du Marché lancé")
+                OpenerWorker.readMarket(this, androidx.work.ExistingWorkPolicy.KEEP, force = true)
+                toast("Relevé des prix lancé")
             }
             .setNeutralButton("Copier") { _, _ -> copy(body) }
             .setNegativeButton("Fermer", null)

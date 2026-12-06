@@ -7,12 +7,14 @@ import java.io.File
 import java.text.Normalizer
 import java.util.Locale
 
-/** Prix relevé pour une carte : le plus bas des annonces vues lors d'un relevé du Marché. */
-data class Price(val price: Long, val listings: Int, val time: Long, val label: String)
+/** Dernier prix d'une carte, lu sur sa fiche (onglet « Marché ») ; -1 = aucune vente affichée, -2 = non lu. */
+data class Price(val price: Long, val time: Long, val label: String) {
+    val sold get() = price >= 0
+}
 
 /**
- * Valeurs du Marché (filesDir/prices.json). Chaque relevé met à jour les cartes vues ; une carte
- * absente du dernier relevé garde son ancien prix, affiché comme ancien (date conservée).
+ * Derniers prix des cartes (filesDir/prices.json). Chaque relevé met à jour les cartes lues ; les
+ * autres gardent leur dernier prix connu, avec sa date.
  */
 object Market {
     private fun file(ctx: Context) = File(ctx.applicationContext.filesDir, "prices.json")
@@ -31,7 +33,7 @@ object Market {
         val map = try {
             val o = JSONObject(f.readText()).getJSONObject("p")
             o.keys().asSequence().associateWith { k ->
-                o.getJSONObject(k).let { Price(it.getLong("v"), it.optInt("n"), it.getLong("t"), it.optString("l")) }
+                o.getJSONObject(k).let { Price(it.getLong("v"), it.getLong("t"), it.optString("l")) }
             }
         } catch (_: Exception) { emptyMap() }
         cache = f.lastModified() to map
@@ -41,23 +43,33 @@ object Market {
     /** Prix d'une carte : même rareté et même nom (accents et casse ignorés). */
     fun lookup(prices: Map<String, Price>, c: Card): Price? = prices[key(c.rarity, c.name)]
 
-    /** Enregistre un relevé (rapport de market.js) ; renvoie le nombre de cartes à prix. */
+    /** Cartes à relever : vues dans l'historique, sans prix ou relevées il y a plus de [maxAgeMs]. */
+    fun toCheck(ctx: Context, force: Boolean = false, max: Int = 20, maxAgeMs: Long = 6 * 3600_000L, now: Long = System.currentTimeMillis()): List<Card> {
+        val prices = all(ctx)
+        return History.all(ctx).asSequence().flatMap { it.cards.asSequence() }
+            .distinctBy { key(it.rarity, it.name) }
+            .filter { c -> prices[key(c.rarity, c.name)]?.let { now - it.time > maxAgeMs || (force && it.price == -2L) } ?: true }
+            .take(max).toList()
+    }
+
+    /** Enregistre un relevé (rapport de market.js) ; renvoie le nombre de cartes mises à jour. */
     @Synchronized
     fun update(ctx: Context, r: JSONObject, now: Long = System.currentTimeMillis()): Int {
-        val a = r.optJSONArray("listings") ?: JSONArray()
+        val a = r.optJSONArray("results") ?: JSONArray()
         val seen = HashMap<String, Price>()
         for (i in 0 until a.length()) {
             val l = a.optJSONObject(i) ?: continue
-            val name = l.optString("name"); val rar = l.optString("rarity"); val v = l.optLong("price", -1)
-            if (name.isBlank() || v < 0) continue
-            val k = key(rar, name)
-            val old = seen[k]
-            seen[k] = if (old == null || v < old.price) Price(v, (old?.listings ?: 0) + 1, now, l.optString("label"))
-                else old.copy(listings = old.listings + 1)
+            val name = l.optString("name"); if (name.isBlank()) continue
+            seen[key(l.optString("rarity"), name)] = when (l.optString("status")) {
+                "ok" -> Price(l.optLong("price"), now, l.optString("label"))
+                "none" -> Price(-1, now, l.optString("label"))
+                // Carte introuvable ou fiche illisible : notée pour ne pas la rechercher à chaque relevé.
+                else -> Price(-2, now, l.optString("status"))
+            }
         }
         val merged = all(ctx) + seen
         val o = JSONObject()
-        merged.forEach { (k, p) -> o.put(k, JSONObject().put("v", p.price).put("n", p.listings).put("t", p.time).put("l", p.label)) }
+        merged.forEach { (k, p) -> o.put(k, JSONObject().put("v", p.price).put("t", p.time).put("l", p.label)) }
         val tmp = File(file(ctx).path + ".tmp")
         tmp.writeText(JSONObject().put("p", o).toString())
         tmp.renameTo(file(ctx))
@@ -73,16 +85,21 @@ object Market {
     /** Résumé lisible d'un relevé. */
     fun summarize(r: JSONObject): String = when {
         !r.optBoolean("ok") -> when (r.optString("reason")) {
-            "login" -> "Marché : session expirée."
-            "verification" -> "Marché : arrêté par la vérification anti-robot du site."
-            "timeout" -> "Marché : la page n'a pas répondu à temps."
-            "page" -> "Marché : la page a redirigé ailleurs (${r.optString("url")})."
-            else -> "Marché : échec (${r.optString("error").ifEmpty { r.optString("reason") }})."
+            "login" -> "Prix : session expirée."
+            "verification" -> "Prix : arrêté par la vérification anti-robot du site."
+            "timeout" -> "Prix : la page n'a pas répondu à temps."
+            "page" -> "Prix : la Collection a redirigé ailleurs (${r.optString("url")})."
+            "nothing" -> "Prix : toutes les cartes ont un prix récent."
+            else -> "Prix : échec (${r.optString("error").ifEmpty { r.optString("reason") }})."
         }
         else -> {
-            val seen = r.optInt("seen"); val priced = r.optJSONArray("listings")?.length() ?: 0
-            "Marché : $seen annonce${if (seen > 1) "s" else ""} vue${if (seen > 1) "s" else ""}, " +
-                "$priced avec un prix lisible" + (if (r.optInt("unpriced") > 0) ", ${r.optInt("unpriced")} sans prix repéré" else "") + "."
+            val a = r.optJSONArray("results") ?: JSONArray()
+            val st = (0 until a.length()).mapNotNull { a.optJSONObject(it)?.optString("status") }
+            fun n(vararg k: String) = st.count { it in k }
+            "Prix : ${st.size} carte${if (st.size > 1) "s" else ""} cherchée${if (st.size > 1) "s" else ""}, " +
+                "${n("ok")} prix lu${if (n("ok") > 1) "s" else ""}, ${n("none")} sans vente" +
+                (if (n("notfound") > 0) ", ${n("notfound")} introuvable${if (n("notfound") > 1) "s" else ""}" else "") +
+                (if (n("notab", "noprice", "refused") > 0) ", ${n("notab", "noprice", "refused")} non lue${if (n("notab", "noprice", "refused") > 1) "s" else ""}" else "") + "."
         }
     }
 }

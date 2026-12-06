@@ -14,7 +14,8 @@
   const report = (o) => { try { window.WMBridge.report(JSON.stringify(o)); } catch (e) {} };
   const progress = (o) => { try { window.WMBridge.progress(JSON.stringify(o)); } catch (e) {} };
   const trace = [];
-  const log = (s) => { trace.push(s); if (trace.length > 60) trace.shift(); };
+  // 1.5.1 : déroulé très détaillé (version de diagnostic), 400 lignes au plus.
+  const log = (s) => { trace.push(String(s).slice(0, 700)); if (trace.length > 400) trace.shift(); };
   const clean = (s) => (s || "").replace(/[\s  ]+/g, " ").trim();
   const norm = (s) => clean(s).normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
   const start = Date.now();
@@ -45,8 +46,9 @@
     const d = s.replace(/[\s.,  ]/g, "");
     return /^\d{1,9}$/.test(d) ? parseInt(d, 10) : null;
   };
-  const LABELS = "dernier prix|dernière vente|derniere vente|dernier achat|vendue? (?:pour|à|a)|prix moyen|prix";
-  const reLabel = new RegExp("(" + LABELS + ")[^\\d]{0,40}?" + NUM, "i");
+  // Du plus précis au plus vague ; « Évolution des prix » (titre du graphique) n'est pas un prix.
+  const LABELS = ["prix moyen", "dernier prix", "derni[èe]re vente", "dernier achat", "vendue? (?:pour|à|a)", "(?<!des )prix(?! moyen)"];
+  const reLabels = LABELS.map((l) => new RegExp("(" + l + ")[^\\d]{0,40}?" + NUM, "i"));
   const reW = new RegExp(NUM + "\\s*W\\b");
   const NONE = /aucune vente|jamais (?:été )?vendue?|pas encore (?:de vente|vendue?)|aucune transaction|aucun prix|pas de prix|no sales?/i;
 
@@ -56,6 +58,61 @@
       .map((b) => (b.getAttribute("role") === "tab" ? "tab:" : "") + label(b).slice(0, 30));
     return `boutons ${JSON.stringify(btns)} texte « ${clean(el.innerText).slice(0, 400)} »`;
   };
+
+  // Description courte d'un élément : balise, rôle, classes, lien, texte.
+  const desc = (el) => {
+    if (!el) return "(aucun)";
+    const cls = (typeof el.className === "string" ? el.className : (el.getAttribute("class") || "")).trim().split(/\s+/).slice(0, 6).join(".");
+    const r = el.getBoundingClientRect();
+    return `<${el.tagName.toLowerCase()}${el.getAttribute("role") ? " role=" + el.getAttribute("role") : ""}` +
+      `${cls ? " ." + cls : ""}${el.getAttribute("href") ? " href=" + el.getAttribute("href") : ""}>` +
+      ` [${Math.round(r.left)},${Math.round(r.top)} ${Math.round(r.width)}x${Math.round(r.height)}]` +
+      ` « ${label(el).slice(0, 60)} »`;
+  };
+  const chain = (el) => { const out = []; for (let e = el, k = 0; e && e !== document.body && k < 8; e = e.parentElement, k++) out.push(e.tagName.toLowerCase() + (e.getAttribute("role") ? "[" + e.getAttribute("role") + "]" : "")); return out.join(" < "); };
+
+  // Toucher : clic DOM, puis évènements pointer/souris, puis vrai toucher Android (WMBridge.swipe sur place).
+  const fire = (el, x, y, type, buttons) => el.dispatchEvent(new PointerEvent(type, {
+    bubbles: true, cancelable: true, composed: true, pointerId: 9, pointerType: "touch", isPrimary: true,
+    clientX: x, clientY: y, button: 0, buttons }));
+  const jsTap = (el) => {
+    const r = el.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+    const o = { bubbles: true, cancelable: true, clientX: x, clientY: y };
+    fire(el, x, y, "pointerdown", 1); el.dispatchEvent(new MouseEvent("mousedown", o));
+    fire(el, x, y, "pointerup", 0); el.dispatchEvent(new MouseEvent("mouseup", o));
+    el.dispatchEvent(new MouseEvent("click", o));
+  };
+  const nativeTap = (el) => {
+    const r = el.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+    try { window.WMBridge.swipe(x, y, x, y); return true; } catch (e) { return false; }
+  };
+  const TAPS = [["clic", (el) => el.click()], ["pointer", jsTap], ["toucher Android", nativeTap]];
+
+  // Fiche ouverte : onglet « Marché » entouré de « Détails » et « Cadre » (captures du 2026-12-06).
+  // La barre du bas a aussi un « Marché » : ses voisins sont Paquets/Collection…, donc exclu.
+  const detailTabs = () => {
+    const cands = [...document.querySelectorAll("[role=tab],button,a,div,span")]
+      .filter((e) => /^march[ée]$/i.test(label(e)) && visible(e));
+    for (const e of cands) {
+      let g = e.parentElement;
+      for (let k = 0; k < 3 && g; k++, g = g.parentElement) {
+        const t = clean(g.innerText);
+        if (/d[ée]tails/i.test(t) && /cadre/i.test(t) && t.length < 80) return { tab: e, group: g };
+      }
+    }
+    return null;
+  };
+  // Racine de la fiche : premier ancêtre de l'onglet qui contient le nom de la carte.
+  const detailRoot = (tab, name) => {
+    const want = norm(name);
+    let e = tab;
+    for (let k = 0; k < 15 && e && e !== document.body; k++, e = e.parentElement)
+      if (norm(e.innerText).includes(want)) return e;
+    return dialog() || document.body;
+  };
+  const allMarche = () => [...document.querySelectorAll("[role=tab],button,a,div,span")]
+    .filter((e) => /^march[ée]$/i.test(label(e)) && !e.querySelector("[role=tab],button,a"))
+    .slice(0, 8).map((e) => `${desc(e)} vis=${visible(e)} nav=${inChrome(e)} chemin ${chain(e)}`);
 
   const onCollection = () => /^\/collection/.test(location.pathname);
   const searchBox = () => [...document.querySelectorAll("input")].filter(visible).find((i) =>
@@ -93,28 +150,43 @@
       all.find((e) => !e.querySelector("*")) || all[0] || null;
   };
 
+  let lastText = "";
   const readPrice = (scope) => {
     const panel = (scope.querySelector && [...scope.querySelectorAll("[role=tabpanel]")].filter(visible).pop()) || scope;
     const text = clean(panel.innerText || panel.textContent);
-    let m = text.match(reLabel);
-    if (m && num(m[2]) !== null) return { price: num(m[2]), label: clean(m[1]).toLowerCase() };
+    lastText = text;
+    let m = null;
+    for (const re of reLabels) { m = text.match(re); if (m) break; }
+    if (m && num(m[2]) !== null) {
+      let lb = clean(m[1]).toLowerCase();
+      if (/prix report/i.test(text)) lb += " (aucune vente, prix reporté)";
+      return { price: num(m[2]), label: lb };
+    }
     m = text.match(reW);
     if (m && num(m[1]) !== null) return { price: num(m[1]), label: "W" };
     if (NONE.test(text)) return { price: null, label: clean(text.match(NONE)[0]).toLowerCase() };
     return null;
   };
 
+  const CLOSE_ICON = /lucide-(x|chevron-down|chevron-up|arrow-left|chevron-left)\b/;
+  const closeBtnIn = (d) => [...d.querySelectorAll("button,[role=button]")].find((b) =>
+    /fermer|close|retour|back/i.test(label(b) + " " + (b.getAttribute("aria-label") || "")) ||
+    CLOSE_ICON.test(b.querySelector("svg") ? b.querySelector("svg").getAttribute("class") || "" : ""));
   const closeDetail = async (url) => {
     document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true }));
     (document.activeElement || document.body).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true }));
     await sleep(400);
+    let x = null;
     const d = dialog();
-    if (d) {
-      const x = [...d.querySelectorAll("button,[role=button]")].find((b) =>
-        /fermer|close|retour|back/i.test(label(b) + " " + (b.getAttribute("aria-label") || "")) ||
-        /lucide-(x|arrow-left|chevron-left)\b/.test(b.querySelector("svg") ? b.querySelector("svg").getAttribute("class") || "" : ""));
-      if (x) x.click();
-      await sleep(500);
+    if (d) x = closeBtnIn(d);
+    const dt = detailTabs();
+    // Fiche sans role=dialog : bouton de fermeture dans un ancêtre proche des onglets.
+    for (let g = dt && dt.group, k = 0; !x && g && g !== document.body && k < 10; g = g.parentElement, k++) x = closeBtnIn(g);
+    if (d || dt) {
+      log(`fermeture : bouton ${desc(x)}`);
+      if (x) { x.click(); await sleep(600); }
+      if (detailTabs() && x) { jsTap(x); await sleep(600); }
+      if (detailTabs()) log("fermeture : la fiche semble toujours ouverte");
     }
     // Fiche ouverte comme une page : retour à la Collection.
     const path = new URL(url).pathname;
@@ -144,8 +216,11 @@
       const res = { rarity: c.rarity, name: c.name, status: "notfound", price: null, label: "" };
       results.push(res);
 
+      if (detailTabs()) { log("une fiche est encore ouverte : fermeture"); await closeDetail(home); }
       const sb = searchBox();
       if (sb) { setInput(sb, c.name); await sleep(1200); }
+      log(`— ${c.rarity} ${c.name} — url ${location.pathname}, recherche ${sb ? "« " + sb.value + " »" : "absente"}, ` +
+        `${document.querySelectorAll("[style*='rarity']").length} badges, titres ${JSON.stringify([...document.querySelectorAll("h1,h2,h3,h4")].filter((h) => !inChrome(h)).slice(0, 6).map((h) => clean(h.textContent).slice(0, 30)))}`);
       let card = findCard(c.name, c.rarity);
       // Sans recherche : défilement pour charger plus de cartes.
       for (let s = 0; !card && !sb && s < 10; s++) {
@@ -154,26 +229,51 @@
         card = findCard(c.name, c.rarity);
       }
       if (!card) { log(`${c.name} : introuvable dans la Collection`); continue; }
+      log(`cible : ${desc(card)} · chemin ${chain(card)}`);
 
       card.scrollIntoView({ block: "center" });
-      if (!safeClick(card, "carte")) { res.status = "refused"; continue; }
-      let tab = null;
-      for (let t = 0; t < 16 && !tab; t++) { await sleep(500); tab = marketTab(); }
-      if (!tab) {
-        res.status = "notab";
-        log(`${c.name} : onglet « Marché » introuvable`);
-        if (diag++ < 2) log("fiche : " + outline(dialog() || document.body));
-        await closeDetail(home);
-        continue;
+      await sleep(300);
+      const t0 = label(card);
+      if (t0.length < 40 && NEVER.test(t0)) { res.status = "refused"; log(`clic refusé : « ${t0} »`); continue; }
+      // Ouverture de la fiche : trois façons de toucher, jusqu'à voir « Détails / Marché / Cadre ».
+      let dt = null;
+      for (const [how, fn] of TAPS) {
+        const before = location.pathname;
+        fn(card);
+        for (let t = 0; t < 8 && !dt; t++) { await sleep(500); dt = detailTabs(); }
+        log(`ouverture par ${how} : ${dt ? "fiche vue" : "pas de fiche"}, url ${before} → ${location.pathname}, dialogue ${dialog() ? "oui" : "non"}`);
+        if (dt) break;
+        if (location.pathname !== before) break;
       }
-      safeClick(tab, "onglet");
+      let tab = dt ? dt.tab : null;
+      if (!tab) {
+        tab = marketTab();
+        log(`onglet par l'ancienne règle : ${desc(tab)}${tab ? " · chemin " + chain(tab) : ""}`);
+        log("éléments « Marché » : " + JSON.stringify(allMarche()));
+        if (diag++ < 3) log("page après le toucher : " + outline(dialog() || document.body));
+        if (!tab || inChrome(tab) || /\/market/.test(tab.getAttribute("href") || "")) {
+          res.status = "notab";
+          log(`${c.name} : fiche non ouverte, onglet « Marché » introuvable`);
+          await closeDetail(home);
+          continue;
+        }
+      }
+      const root = detailRoot(tab, c.name);
+      log(`onglet : ${desc(tab)} · groupe « ${dt ? clean(dt.group.innerText) : "?"} » · fiche ${desc(root)}`);
       let p = null;
-      for (let t = 0; t < 16 && !p; t++) { await sleep(500); p = readPrice(dialog() || document.querySelector("main") || document.body); }
+      for (const [how, fn] of TAPS) {
+        const before = location.pathname;
+        fn(tab);
+        for (let t = 0; t < 8 && !p; t++) { await sleep(500); p = readPrice(root); }
+        log(`onglet par ${how} : ${p ? "prix lu" : "rien"}, url ${before} → ${location.pathname}, sélection ${tab.getAttribute("aria-selected") || tab.getAttribute("data-state") || "?"}`);
+        if (p || location.pathname !== before) break;
+      }
       if (/^\/marketplace/.test(location.pathname)) log(`${c.name} : le clic a mené au Marché général`);
+      log(`texte lu (${lastText.length} car.) : « ${lastText.slice(0, 500)} »`);
       if (!p) {
         res.status = "noprice";
         log(`${c.name} : prix non repéré dans l'onglet`);
-        if (diag++ < 2) log("onglet Marché : " + outline(dialog() || document.querySelector("main") || document.body));
+        if (diag++ < 3) log("onglet Marché : " + outline(root));
       } else if (p.price === null) {
         res.status = "none"; res.label = p.label;
       } else {

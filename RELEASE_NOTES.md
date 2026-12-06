@@ -1,3 +1,11 @@
+## WM Opener 1.5.1 (diagnostic du Marché)
+
+- **Ouverture de la fiche** : l'appli repère maintenant la fiche à ses onglets « Détails / Marché / Cadre » (et plus seulement une fenêtre de dialogue). Si un simple clic ne l'ouvre pas, elle essaie un toucher simulé, puis un vrai toucher Android.
+- **Lecture du prix** : le prix est lu dans la fiche elle-même, sous « Prix moyen ». Quand la semaine n'a pas eu de vente, le prix reporté est gardé et signalé « aucune vente, prix reporté ». Le titre « Évolution des prix » n'est plus pris pour un prix.
+- **Déroulé très détaillé** (version de diagnostic) : pour chaque carte, la recherche, l'élément touché, la méthode qui a ouvert la fiche, l'onglet trouvé et le texte lu. « Valeur sur le Marché › détails › Copier » pour l'envoyer.
+
+---
+
 ## WM Opener 1.5.0
 
 - **Historique plus lisible** : une ligne par carte (rareté, puis nom), au lieu de toutes les cartes à la suite.

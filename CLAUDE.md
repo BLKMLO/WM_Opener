@@ -165,6 +165,17 @@ Préférences : ne jamais inventer de chiffre, signaler les données manquantes,
   `Prefs.marketSummary/marketDetail`. Maquettes Playwright (fiche en dialogue avec recherche ; fiche en page sans
   recherche) OK ; non testé sur le vrai site.
 
+- 2026-12-06 15:02 : relevé réel 1.5.0 = 0 prix sur 20. Le texte lu après le clic « Marché » était la grille de la
+  Collection (filtres + vignette « C Route asiatique 2 … 1 900 3 655 » = attaque/défense) : fiche non ouverte ou lue au
+  mauvais endroit (lecture dans `main`, alors que la fiche est sans doute hors de `main`). Captures de la fiche : feuille
+  qui monte du bas, titre = nom, onglets « Détails | Marché | Cadre » ; onglet Marché = « ÉVOLUTION DES PRIX », badge
+  rareté, « 3 mois | Tout », « PRIX MOYEN · COMMUN », icône W puis « 1 », puce « Sem. du 30 nov. × », « Aucune vente · prix
+  reporté », PLUS BAS — / PLUS HAUT — / VENTES 0, graphique, « 5 DERNIÈRES VENTES · Commun ».
+- 1.5.1 (versionCode 15, branche market-debug-1.5.1) : market.js repère la fiche par le groupe Détails/Marché/Cadre
+  (`detailTabs`), racine = ancêtre contenant le nom, toucher en 3 temps (click, PointerEvent, `WMBridge.swipe` sur place),
+  libellés de prix du plus précis au plus vague (« prix moyen » d'abord, « des prix » exclu), déroulé de 400 lignes.
+  Maquette Playwright (fiche en portail hors `main`, ouverture sur pointerup seulement) : prix 1 lu. Pas testé sur le vrai site.
+
 ## À faire / pistes
 - Ajuster `market.js` d'après le compte rendu « Valeur sur le Marché › détails » envoyé par l'utilisatrice.
 - Ajuster les regex par défaut quand l'utilisatrice enverra la sortie du Diagnostic ou d'« Ouvrir ici »

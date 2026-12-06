@@ -1,3 +1,11 @@
+## WM Opener 1.5.2
+
+- **Prix du Marché enfin lus** : en 1.5.1, la fiche s'ouvrait et l'onglet « Marché » était bien sélectionné, mais l'appli lisait le prix dans l'en-tête de la fiche (nom + « Détails / Marché / Cadre ») au lieu du contenu de l'onglet, placé juste à côté. Elle lit maintenant toute la fiche, jusqu'à son bouton « Fermer ».
+- Le prix n'est lu qu'une fois le contenu de l'onglet Marché affiché (« Évolution des prix », « Prix moyen »…), pour ne jamais prendre un nombre de l'onglet Détails (attaque, défense).
+- Fermeture : le bouton « Fermer » de la fiche passe avant les icônes « × » (la puce « Sem. du 30 nov. × » de l'onglet Marché n'est plus prise pour la fermeture).
+
+---
+
 ## WM Opener 1.5.1 (diagnostic du Marché)
 
 - **Ouverture de la fiche** : l'appli repère maintenant la fiche à ses onglets « Détails / Marché / Cadre » (et plus seulement une fenêtre de dialogue). Si un simple clic ne l'ouvre pas, elle essaie un toucher simulé, puis un vrai toucher Android.

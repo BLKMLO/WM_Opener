@@ -102,13 +102,24 @@
     }
     return null;
   };
-  // Racine de la fiche : premier ancêtre de l'onglet qui contient le nom de la carte.
+  // Racine de la fiche. Relevé réel 1.5.1 : le premier ancêtre contenant le nom n'est que l'en-tête
+  // (« Nom Détails Marché Cadre », 310x50) ; le contenu de l'onglet est à côté. On remonte donc
+  // jusqu'au bloc qui contient aussi le bouton « Fermer » de la fiche (en haut à droite de la feuille).
   const detailRoot = (tab, name) => {
     const want = norm(name);
-    let e = tab;
-    for (let k = 0; k < 15 && e && e !== document.body; k++, e = e.parentElement)
-      if (norm(e.innerText).includes(want)) return e;
-    return dialog() || document.body;
+    let named = null;
+    let e = tab.parentElement;
+    for (let k = 0; k < 20 && e && e !== document.body; k++, e = e.parentElement) {
+      if (!named && norm(e.innerText).includes(want)) named = e;
+      if (named && closeBtnIn(e, true) && !inChrome(e)) return e;
+    }
+    // Sinon : ancêtre de l'en-tête dont le texte est nettement plus long (contenu de l'onglet compris).
+    if (named) {
+      const base = clean(named.innerText).length;
+      for (let g = named.parentElement, k = 0; g && g !== document.body && k < 8; g = g.parentElement, k++)
+        if (clean(g.innerText).length > base + 40) return g;
+    }
+    return dialog() || named || document.body;
   };
   const allMarche = () => [...document.querySelectorAll("[role=tab],button,a,div,span")]
     .filter((e) => /^march[ée]$/i.test(label(e)) && !e.querySelector("[role=tab],button,a"))
@@ -155,6 +166,9 @@
     const panel = (scope.querySelector && [...scope.querySelectorAll("[role=tabpanel]")].filter(visible).pop()) || scope;
     const text = clean(panel.innerText || panel.textContent);
     lastText = text;
+    // Contenu de l'onglet Marché pas encore affiché (captures : « Évolution des prix », « Prix moyen »,
+    // « 5 dernières ventes ») : on ne lit rien, pour ne pas prendre un nombre de l'onglet Détails.
+    if (!/[ée]volution des prix|prix moyen|derni[èe]res? ventes?|dernier prix|aucune vente|vendue? pour|pas encore vendue?/i.test(text)) return null;
     let m = null;
     for (const re of reLabels) { m = text.match(re); if (m) break; }
     if (m && num(m[2]) !== null) {
@@ -169,9 +183,15 @@
   };
 
   const CLOSE_ICON = /lucide-(x|chevron-down|chevron-up|arrow-left|chevron-left)\b/;
-  const closeBtnIn = (d) => [...d.querySelectorAll("button,[role=button]")].find((b) =>
-    /fermer|close|retour|back/i.test(label(b) + " " + (b.getAttribute("aria-label") || "")) ||
-    CLOSE_ICON.test(b.querySelector("svg") ? b.querySelector("svg").getAttribute("class") || "" : ""));
+  // Bouton « Fermer » de la fiche d'abord (libellé explicite), icône seulement à défaut : l'onglet
+  // Marché contient aussi une puce « Sem. du 30 nov. × » qu'il ne faut pas prendre pour la fermeture.
+  const closeBtnIn = (d, strict) => {
+    const bs = [...d.querySelectorAll("button,[role=button]")];
+    const named = bs.find((b) => /^(fermer|close)$/i.test(clean(label(b))) || /fermer|close/i.test(b.getAttribute("aria-label") || ""));
+    if (named || strict) return named || null;
+    return bs.find((b) => /retour|back/i.test(label(b) + " " + (b.getAttribute("aria-label") || "")) ||
+      CLOSE_ICON.test(b.querySelector("svg") ? b.querySelector("svg").getAttribute("class") || "" : "")) || null;
+  };
   const closeDetail = async (url) => {
     document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true }));
     (document.activeElement || document.body).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true }));
@@ -180,7 +200,8 @@
     const d = dialog();
     if (d) x = closeBtnIn(d);
     const dt = detailTabs();
-    // Fiche sans role=dialog : bouton de fermeture dans un ancêtre proche des onglets.
+    // Fiche sans role=dialog : bouton « Fermer » dans un ancêtre des onglets, sinon une icône de fermeture.
+    for (let g = dt && dt.group, k = 0; !x && g && g !== document.body && k < 10; g = g.parentElement, k++) x = closeBtnIn(g, true);
     for (let g = dt && dt.group, k = 0; !x && g && g !== document.body && k < 10; g = g.parentElement, k++) x = closeBtnIn(g);
     if (d || dt) {
       log(`fermeture : bouton ${desc(x)}`);

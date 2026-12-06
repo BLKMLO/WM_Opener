@@ -176,6 +176,17 @@ Préférences : ne jamais inventer de chiffre, signaler les données manquantes,
   libellés de prix du plus précis au plus vague (« prix moyen » d'abord, « des prix » exclu), déroulé de 400 lignes.
   Maquette Playwright (fiche en portail hors `main`, ouverture sur pointerup seulement) : prix 1 lu. Pas testé sur le vrai site.
 
+- Relevé réel 1.5.1 (16:22) : 16 cartes, 0 prix. Fiche ouverte par « pointer » ou clic, onglet « Marché » trouvé et
+  sélectionné (aria-selected true), mais `detailRoot` = premier ancêtre contenant le nom = **en-tête seul**
+  (`div.flex.items-start.justify-between.gap-3.md:flex-col`, 310x27 à 310x150, texte « Nom Détails Marché Cadre ») : le
+  contenu de l'onglet est un frère de l'en-tête. Fermeture réelle : `button.absolute.top-3.right-3.z-20.flex.h-9` « Fermer ».
+  Vignette de la Collection : `div.w-[clamp(8.4rem,43vw,10rem)]…glow-c.relative.rounded-2xl` (texte « C Nom desc 2 008 4 779 »).
+- 1.5.2 (versionCode 16) : `detailRoot` remonte jusqu'à l'ancêtre qui contient le bouton « Fermer » (libellé explicite,
+  `closeBtnIn(e, true)`), sinon un ancêtre au texte nettement plus long ; `readPrice` exige la présence du contenu Marché
+  (évolution des prix | prix moyen | dernières ventes | aucune vente…) ; fermeture : bouton « Fermer » avant les icônes ×.
+  Maquette fidèle (feuille hors `main` sans role=dialog, ouverture sur pointerup, contenu de l'onglet en frère de l'en-tête,
+  puce ×) : 1.5.1 lit 35 caractères comme en réel ; 1.5.2 lit 1 (prix reporté) et 1 250. Pas encore testé sur le vrai site.
+
 ## À faire / pistes
 - Ajuster `market.js` d'après le compte rendu « Valeur sur le Marché › détails » envoyé par l'utilisatrice.
 - Ajuster les regex par défaut quand l'utilisatrice enverra la sortie du Diagnostic ou d'« Ouvrir ici »

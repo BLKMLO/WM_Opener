@@ -78,6 +78,13 @@ class MainActivity : Activity() {
     private lateinit var periodicInfo: LiveData<List<WorkInfo>>
     private lateinit var onceInfo: LiveData<List<WorkInfo>>
     private lateinit var chainInfo: LiveData<List<WorkInfo>>
+    private lateinit var marketInfo: LiveData<List<WorkInfo>>
+    private var marketRunning = false
+    private val marketObserver = Observer<List<WorkInfo>> { l ->
+        val was = marketRunning
+        marketRunning = l.orEmpty().any { it.state == WorkInfo.State.RUNNING || it.state == WorkInfo.State.ENQUEUED }
+        if (was && !marketRunning) loadHistory() else refreshAll()
+    }
     private val workObserver = Observer<List<WorkInfo>> { onWorkChanged() }
 
     // ───────────────────────────── Cycle de vie ─────────────────────────────
@@ -101,6 +108,8 @@ class MainActivity : Activity() {
         onceInfo.observeForever(workObserver)
         chainInfo = wm.getWorkInfosForUniqueWorkLiveData(OpenerWorker.chainName())
         chainInfo.observeForever(workObserver)
+        marketInfo = wm.getWorkInfosForUniqueWorkLiveData(OpenerWorker.marketName())
+        marketInfo.observeForever(marketObserver)
 
         if (savedInstanceState == null) {
             web.loadUrl(prefs.pullsUrl)
@@ -140,6 +149,7 @@ class MainActivity : Activity() {
         periodicInfo.removeObserver(workObserver)
         onceInfo.removeObserver(workObserver)
         chainInfo.removeObserver(workObserver)
+        marketInfo.removeObserver(marketObserver)
         web.removeJavascriptInterface("WMBridge")
         web.destroy()
         super.onDestroy()
@@ -516,7 +526,18 @@ class MainActivity : Activity() {
                 append("${e.opened} paquet${if (e.opened > 1) "s" else ""}")
                 append("  ${e.source}", ForegroundColorSpan(getColor(R.color.faint)), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             }
-            v.findViewById<TextView>(R.id.cards).text = cardsText(e.cards, e.note)
+            val list = v.findViewById<LinearLayout>(R.id.cardList)
+            val note = v.findViewById<TextView>(R.id.cards)
+            list.removeAllViews()
+            if (e.cards.isEmpty()) {
+                note.visibility = View.VISIBLE
+                note.text = cardsText(e.cards, e.note)
+                list.visibility = View.GONE
+            } else {
+                note.visibility = View.GONE
+                list.visibility = View.VISIBLE
+                sortedCards(e.cards).forEach { list.addView(cardRow(it)) }
+            }
             val best = e.cards.maxByOrNull { History.RARITY_ORDER.indexOf(it.rarity) }?.rarity
             v.findViewById<View>(R.id.edge).background = GradientDrawable().apply {
                 cornerRadius = dp(2).toFloat(); setColor(rarityColor[best] ?: getColor(R.color.line))
@@ -525,23 +546,46 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun cardsText(cards: List<Card>, note: String = ""): CharSequence {
-        if (cards.isEmpty()) return SpannableStringBuilder().apply {
-            append("Cartes non repérées" + if (note.isNotBlank()) " · $note" else "",
-                ForegroundColorSpan(getColor(R.color.faint)), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-        }
-        val sb = SpannableStringBuilder()
-        cards.sortedByDescending { History.RARITY_ORDER.indexOf(it.rarity) }.forEachIndexed { i, c ->
-            if (i > 0) sb.append("     ")
-            val s = sb.length
-            sb.append(c.rarity)
-            sb.setSpan(ForegroundColorSpan(rarityColor[c.rarity] ?: getColor(R.color.muted)), s, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            sb.setSpan(StyleSpan(Typeface.BOLD), s, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            sb.setSpan(TypefaceSpan("monospace"), s, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            sb.append(" ").append(c.name.replace(' ', ' '))
-        }
-        return sb
+    private fun cardsText(cards: List<Card>, note: String = ""): CharSequence = SpannableStringBuilder().apply {
+        append("Cartes non repérées" + if (note.isNotBlank()) " · $note" else "",
+            ForegroundColorSpan(getColor(R.color.faint)), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
     }
+
+    private fun sortedCards(cards: List<Card>) = cards.sortedByDescending { History.RARITY_ORDER.indexOf(it.rarity) }
+
+    /** Prix relevés, relus une fois par rafraîchissement de la liste (null = fonction coupée). */
+    private var prices: Map<String, Price>? = null
+
+    /** Ligne d'une carte : rareté · nom · valeur sur le Marché (« — » si non vue en vente). */
+    private fun cardRow(c: Card): View = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = android.view.Gravity.CENTER_VERTICAL
+        setPadding(0, dp(3), 0, dp(3))
+        addView(TextView(context).apply {
+            text = c.rarity
+            setTextColor(rarityColor[c.rarity] ?: getColor(R.color.muted))
+            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+            textSize = 13f
+        }, LinearLayout.LayoutParams(dp(30), ViewGroup.LayoutParams.WRAP_CONTENT))
+        addView(TextView(context).apply {
+            text = c.name
+            setTextColor(getColor(R.color.fg))
+            textSize = 14f
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        prices?.let { map ->
+            val p = Market.lookup(map, c)
+            addView(TextView(context).apply {
+                text = p?.let { Market.format(it.price) } ?: "—"
+                typeface = Typeface.MONOSPACE
+                textSize = 12f
+                // Prix vu au dernier relevé : lisible ; prix plus ancien : atténué.
+                setTextColor(getColor(if (p != null && p.time >= prefs.marketAt - 60_000) R.color.muted else R.color.faint))
+                setPadding(dp(10), 0, 0, 0)
+            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        }
+    }
+
+    private fun dayTime(t: Long) = "${dayLabel(t).lowercase(Locale.FRANCE)} à ${hhmm(t)}"
 
     private fun setupHistory() {
         val list = findViewById<ListView>(R.id.historyList)
@@ -552,7 +596,17 @@ class MainActivity : Activity() {
             val body = buildString {
                 append("${dayLabel(e.time)} à ${hhmm(e.time)} · ${e.opened} paquet(s) · ${e.source}\n")
                 if (e.note.isNotBlank()) append(e.note).append('\n')
-                if (e.cards.isNotEmpty()) append("\nCartes : ").append(e.cards.joinToString(", ") { "${it.rarity} ${it.name}" }).append('\n')
+                if (e.cards.isNotEmpty()) {
+                    append("\nCartes :\n")
+                    sortedCards(e.cards).forEach { c ->
+                        append("· ${c.rarity} ${c.name}")
+                        prices?.let { map ->
+                            val pr = Market.lookup(map, c)
+                            append(if (pr == null) "  — pas vue en vente" else "  ${Market.format(pr.price)} (${pr.label.ifBlank { "prix" }}, ${dayTime(pr.time)})")
+                        }
+                        append('\n')
+                    }
+                }
                 append("\nDéroulé :\n")
                 if (e.trace.isEmpty()) append("(non enregistré : passage antérieur à la version 1.3.2)\n")
                 e.trace.forEach { append("· ").append(it).append('\n') }
@@ -576,6 +630,21 @@ class MainActivity : Activity() {
                 .setPositiveButton("Effacer") { _, _ -> History.clear(this); loadHistory() }
                 .setNegativeButton("Annuler", null).show()
         }
+
+        val sw = findViewById<Switch>(R.id.marketSwitch)
+        sw.trackTintList = ColorStateList(
+            arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
+            intArrayOf(getColor(R.color.accent), getColor(R.color.line))
+        )
+        sw.isChecked = prefs.marketPrices
+        sw.setOnCheckedChangeListener { _, on ->
+            if (on == prefs.marketPrices) return@setOnCheckedChangeListener
+            prefs.marketPrices = on
+            // Premier relevé dès l'activation.
+            if (on && prefs.marketAt == 0L) OpenerWorker.readMarket(this, androidx.work.ExistingWorkPolicy.KEEP)
+            refreshAll()
+        }
+        findViewById<View>(R.id.marketText).setOnClickListener { showMarket() }
         loadHistory()
     }
 
@@ -585,6 +654,14 @@ class MainActivity : Activity() {
     }
 
     private fun refreshHistory() {
+        prices = if (prefs.marketPrices) Market.all(this) else null
+        findViewById<TextView>(R.id.marketInfo).text = when {
+            !prefs.marketPrices -> "Désactivée"
+            marketRunning -> "Relevé du Marché en cours…"
+            prefs.marketAt > 0 -> "Relevé ${dayTime(prefs.marketAt)} · détails ›"
+            prefs.marketSummary.isNotBlank() -> "Pas encore de prix · détails ›"
+            else -> "Pas encore de relevé · toucher pour lancer"
+        }
         adapter.notifyDataSetChanged()
         val empty = history.isEmpty()
         findViewById<View>(R.id.historyList).visibility = if (empty) View.GONE else View.VISIBLE
@@ -596,6 +673,33 @@ class MainActivity : Activity() {
     }
 
     // ───────────────────────────── Dialogues ─────────────────────────────
+
+    private fun showMarket() {
+        val body = buildString {
+            append("Prix le plus bas parmi les annonces lues sur le Marché (/marketplace), sans aucun clic. ")
+            append("« — » : carte pas vue en vente au moment du relevé. Prix atténué : relevé plus ancien.\n")
+            append("Le Marché fonctionne par enchères : le prix lu peut être une enchère en cours, ")
+            append("le libellé lu est indiqué en touchant une entrée de l'historique.\n\n")
+            append("Relevé automatique après un passage qui ouvre des paquets, au plus toutes les 30 min.\n\n")
+            if (prefs.marketSummary.isBlank()) append("Aucun relevé pour l'instant.")
+            else {
+                append("Dernier relevé (${dayTime(prefs.marketTriedAt)}) : ").append(prefs.marketSummary).append("\n\n")
+                append(prefs.marketDetail)
+            }
+        }
+        val d = AlertDialog.Builder(this)
+            .setTitle("Valeur sur le Marché")
+            .setMessage(body)
+            .setPositiveButton("Actualiser") { _, _ ->
+                if (marketRunning) return@setPositiveButton
+                OpenerWorker.readMarket(this, androidx.work.ExistingWorkPolicy.KEEP)
+                toast("Relevé du Marché lancé")
+            }
+            .setNeutralButton("Copier") { _, _ -> copy(body) }
+            .setNegativeButton("Fermer", null)
+            .show()
+        d.findViewById<TextView>(android.R.id.message)?.apply { textSize = 12f; setTextIsSelectable(true) }
+    }
 
     private fun showDetection() {
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(22), dp(4), dp(22), 0) }

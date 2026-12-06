@@ -28,6 +28,8 @@ class ScreenshotTest {
     fun setup() {
         WorkManagerTestInitHelper.initializeTestWorkManager(ctx, Configuration.Builder().build())
         History.clear(ctx)
+        Market.clear(ctx)
+        Prefs(ctx).marketPrices = false
         val now = System.currentTimeMillis()
         History.add(ctx, Entry(now - 26 * 3600_000L, "auto", 1, listOf(Card("C", "Origami"), Card("PC", "Hibou"), Card("R", "Colisée"))))
         History.add(ctx, Entry(now - 3 * 3600_000L, "auto", 2, listOf(
@@ -60,4 +62,16 @@ class ScreenshotTest {
 
     @Test fun auto() = shot(MainActivity.TAB_AUTO, "auto")
     @Test fun history() = shot(MainActivity.TAB_HISTORY, "historique")
+
+    /** Valeurs du Marché (données de démonstration) : prix récent, prix ancien (atténué), « — ». */
+    @Test fun historyMarket() {
+        val now = System.currentTimeMillis()
+        fun listing(r: String, n: String, v: Int) = org.json.JSONObject().put("rarity", r).put("name", n).put("price", v).put("label", "enchère actuelle")
+        Market.update(ctx, org.json.JSONObject().put("listings", org.json.JSONArray().put(listing("SR", "Marie Curie", 2400))), now - 2 * 86400_000L)
+        Market.update(ctx, org.json.JSONObject().put("listings", org.json.JSONArray()
+            .put(listing("L", "Soleil", 12500)).put(listing("C", "Origami", 15)).put(listing("C", "origami", 12))
+            .put(listing("R", "Pompéi", 180)).put(listing("UR", "Titanic", 5200)).put(listing("C", "Abeille", 9))), now)
+        Prefs(ctx).apply { marketPrices = true; marketAt = now; marketTriedAt = now; marketSummary = "Marché : 7 annonces vues, 7 avec un prix lisible." }
+        shot(MainActivity.TAB_HISTORY, "historique_marche")
+    }
 }

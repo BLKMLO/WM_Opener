@@ -1,3 +1,13 @@
+## WM Opener 1.5.0
+
+- **Historique plus lisible** : une ligne par carte (rareté, puis nom), au lieu de toutes les cartes à la suite.
+- **Valeur sur le Marché** (expérimental, désactivée par défaut ; interrupteur en haut de l'onglet Historique) : à droite de chaque carte, le prix le plus bas parmi les annonces lues sur le Marché (/marketplace). « — » = carte pas vue en vente. Un prix atténué vient d'un relevé plus ancien.
+  - Lecture seule : l'appli ouvre le Marché en arrière-plan et lit la page, sans aucun clic.
+  - Relevé à l'activation, puis après un passage qui ouvre des paquets (au plus toutes les 30 min). « détails › » permet aussi d'actualiser.
+  - La mise en page du Marché n'a jamais été vue (page réservée aux comptes connectés) : la lecture des prix repose sur des suppositions. « détails › » montre ce qui a été lu, avec un échantillon de la page, à envoyer s'il n'y a pas de prix ou si les prix sont faux.
+
+---
+
 ## WM Opener 1.4.3
 
 - **Silence en arrière-plan** : la page invisible ne joue plus aucun son (tirage, cartes…). Les éléments audio sont forcés en muet et le son Web Audio passe par un volume à zéro. L'onglet Jeu garde ses sons.

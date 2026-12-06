@@ -148,7 +148,21 @@ Préférences : ne jamais inventer de chiffre, signaler les données manquantes,
   passe par un compte développeur ou AltStore (re-signature tous les 7 jours), et le build exige macOS/Xcode (impossible ici).
   Seule option réaliste : ouverture quand l'appli est au premier plan.
 
+- 2026-12-06 : 1.5.0 (versionCode 14). Historique : une ligne par carte (`cardRow` dans MainActivity, conteneur
+  `cardList`). Valeur sur le Marché, désactivable (`Prefs.marketPrices`, false par défaut) : Marché = `/marketplace`
+  (307 vers /login sans session ; /market et /marche en 404). Le code public du site (notifications
+  `marketplace_outbid`, `marketplace_auction_won/sold/unsold`, `marketplace_wishlist_listed`, lien `/marketplace/{auction_id}`)
+  montre que c'est un système d'**enchères**. DOM du Marché **inconnu**. `assets/market.js` (lecture seule, aucun clic) :
+  annonce = plus grand parent d'un badge rareté sans autre badge ni nav/header ; nom = 1er titre ; prix = « N W »,
+  sinon nombre après un libellé (enchère actuelle, prix de départ…), sinon nombre à côté d'une icône de pièce ; sinon
+  rien. Défilement pour charger plus (8 fois max). `Market.kt` : `filesDir/prices.json`, clé rareté|nom normalisé,
+  prix minimum du relevé, ancien prix gardé (affiché atténué). `OpenerWorker.readMarket` (tâche `wm_market`, verrou
+  `busy`, retry si occupé) : à l'activation, via « détails › Actualiser », et après un passage avec paquets si le dernier
+  essai date de plus de 30 min. Compte rendu dans `Prefs.marketSummary/marketDetail` (échantillon des annonces).
+  Maquettes Playwright (3 variantes) OK ; non testé sur le vrai site.
+
 ## À faire / pistes
+- Ajuster `market.js` d'après le compte rendu « Valeur sur le Marché › détails » envoyé par l'utilisatrice.
 - Ajuster les regex par défaut quand l'utilisatrice enverra la sortie du Diagnostic ou d'« Ouvrir ici »
   (noms réels des icônes de l'écran « Carte i / 5 » et de son bouton de fin).
 - Si l'ouverture se fait par glissement (et non par clic), adapter `opener.js` (événements pointer).

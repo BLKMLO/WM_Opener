@@ -129,35 +129,80 @@ object AutoOpener {
         }
     }
 
+    /** WebView hors écran, taille de téléphone, page « visible » (voir assets/background.js). */
+    private class Headless(context: Context) {
+        val webView = WebView(context)
+        val bgScript = context.assets.open("background.js").bufferedReader().use { it.readText() }
+        val docStart = WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)
+
+        init {
+            configure(webView)
+            // WebView sans fenêtre : on lui donne une taille d'écran de téléphone pour la mise en page.
+            // (La superposition, essayée en 1.0/1.1, est bloquée par Android pour les applis
+            // installées hors Play Store, et l'ouverture fonctionne sans elle.)
+            webView.measure(
+                View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(2340, View.MeasureSpec.EXACTLY)
+            )
+            webView.layout(0, 0, 1080, 2340)
+            if (docStart) WebViewCompat.addDocumentStartJavaScript(webView, bgScript, Prefs.SITE_HOSTS.map { "https://$it" }.toSet())
+            webView.onResume()
+            webView.resumeTimers()
+        }
+
+        fun destroy() {
+            CookieManager.getInstance().flush()
+            webView.stopLoading()
+            webView.removeJavascriptInterface("WMBridge")
+            webView.destroy()
+        }
+    }
+
+    /**
+     * Relevé du Marché en arrière-plan (lecture seule, assets/market.js). À appeler sur le
+     * thread principal, sous le verrou `busy`.
+     */
+    suspend fun readMarket(context: Context): JSONObject {
+        val h = Headless(context)
+        val done = CompletableDeferred<JSONObject>()
+        h.webView.addJavascriptInterface(Bridge({ h.webView }) { done.complete(it) }, "WMBridge")
+        val script = context.assets.open("market.js").bufferedReader().use { it.readText() }
+            .replace("__WM_CFG__", JSONObject().toString())
+        var injected = false
+        h.webView.webViewClient = object : SiteClient(context, external = false) {
+            override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
+                if (!h.docStart && isSiteUrl(url)) view.evaluateJavascript(h.bgScript, null)
+            }
+            override fun onPageFinished(view: WebView, url: String) {
+                if (injected || !isSiteUrl(url)) return
+                injected = true
+                if (!h.docStart) view.evaluateJavascript(h.bgScript, null)
+                view.evaluateJavascript(script, null)
+            }
+        }
+        h.webView.loadUrl(MARKET_URL)
+        val r = withTimeoutOrNull(MARKET_TIMEOUT_MS) { done.await() }
+            ?: JSONObject().put("ok", false).put("reason", "timeout")
+        h.destroy()
+        return r
+    }
+
+    const val MARKET_URL = "https://www.wiki-masters.com/marketplace"
+    private const val MARKET_TIMEOUT_MS = 3 * 60 * 1000L
+
     /** Ouverture en arrière-plan. À appeler sur le thread principal. */
     suspend fun runHeadless(context: Context, onProgress: (Int) -> Unit = {}): JSONObject {
         val prefs = Prefs(context)
-        val webView = WebView(context)
-        configure(webView)
+        val h = Headless(context)
+        val webView = h.webView
+        val bgScript = h.bgScript
+        val docStart = h.docStart
         var done = CompletableDeferred<JSONObject>()
         var last: JSONObject? = null
         var openedBefore = 0   // paquets ouverts lors d'une tentative précédente (avant rechargement)
         webView.addJavascriptInterface(
             Bridge({ webView }, { last = it; onProgress(openedBefore + it.optInt("opened")) }) { done.complete(it) }, "WMBridge"
         )
-
-        // WebView sans fenêtre : on lui donne une taille d'écran de téléphone pour la mise en page.
-        // (La superposition, essayée en 1.0/1.1, est bloquée par Android pour les applis
-        // installées hors Play Store, et l'ouverture fonctionne sans elle.)
-        run {
-            webView.measure(
-                View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY),
-                View.MeasureSpec.makeMeasureSpec(2340, View.MeasureSpec.EXACTLY)
-            )
-            webView.layout(0, 0, 1080, 2340)
-        }
-
-        // Page « visible » et animations relayées (voir assets/background.js).
-        val bgScript = context.assets.open("background.js").bufferedReader().use { it.readText() }
-        val docStart = WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)
-        if (docStart) WebViewCompat.addDocumentStartJavaScript(webView, bgScript, Prefs.SITE_HOSTS.map { "https://$it" }.toSet())
-        webView.onResume()
-        webView.resumeTimers()
 
         var script = buildScript(context, prefs, "open")
         var injected = false
@@ -195,10 +240,7 @@ object AutoOpener {
             result = merge(first, await())
         }
 
-        CookieManager.getInstance().flush()
-        webView.stopLoading()
-        webView.removeJavascriptInterface("WMBridge")
-        webView.destroy()
+        h.destroy()
         return result
     }
 
@@ -242,6 +284,30 @@ object AutoOpener {
             History.add(context, Entry(System.currentTimeMillis(), source, n, cards,
                 if (cards.isEmpty()) summary else "", trace.takeLast(60)))
         }
+        return summary
+    }
+
+    /** Enregistre un relevé du Marché (prix, compte rendu, journal) et renvoie le résumé. */
+    fun recordMarket(context: Context, r: JSONObject): String {
+        val prefs = Prefs(context)
+        val summary = Market.summarize(r)
+        prefs.marketTriedAt = System.currentTimeMillis()
+        if (r.optBoolean("ok")) { Market.update(context, r); prefs.marketAt = System.currentTimeMillis() }
+        val detail = buildString {
+            fun lines(k: String) = r.optJSONArray(k)?.let { a -> (0 until a.length()).map { a.optString(it) } }.orEmpty()
+            r.optJSONArray("listings")?.let { a ->
+                if (a.length() > 0) append("Exemples lus :\n")
+                for (i in 0 until minOf(a.length(), 8)) a.optJSONObject(i)?.let {
+                    append("· ${it.optString("rarity")} ${it.optString("name")} → ${it.optLong("price")} (${it.optString("how")} « ${it.optString("label")} »)\n")
+                }
+            }
+            lines("samples").takeIf { it.isNotEmpty() }?.let { append("\nAnnonces (échantillon) :\n"); it.forEach { s -> append("· ").append(s).append('\n') } }
+            lines("trace").takeIf { it.isNotEmpty() }?.let { append("\nDéroulé :\n"); it.forEach { s -> append("· ").append(s).append('\n') } }
+            append("\nPage : ").append(r.optString("url"))
+        }
+        prefs.marketSummary = summary
+        prefs.marketDetail = detail
+        prefs.addLog("[marché] $summary")
         return summary
     }
 

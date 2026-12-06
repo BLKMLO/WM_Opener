@@ -50,6 +50,25 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("n_result", true)
         set(v) = sp.edit().putBoolean("n_result", v).apply()
 
+    /** Valeur des cartes sur le Marché dans l'historique (désactivée par défaut). */
+    var marketPrices: Boolean
+        get() = sp.getBoolean("market", false)
+        set(v) = sp.edit().putBoolean("market", v).apply()
+
+    /** Dernier relevé réussi du Marché, et compte rendu du dernier relevé (réussi ou non). */
+    var marketAt: Long
+        get() = sp.getLong("market_at", 0L)
+        set(v) = sp.edit().putLong("market_at", v).apply()
+    var marketTriedAt: Long
+        get() = sp.getLong("market_try", 0L)
+        set(v) = sp.edit().putLong("market_try", v).apply()
+    var marketSummary: String
+        get() = sp.getString("market_summary", "")!!
+        set(v) = sp.edit().putString("market_summary", v).apply()
+    var marketDetail: String
+        get() = sp.getString("market_detail", "")!!
+        set(v) = sp.edit().putString("market_detail", v).apply()
+
     var lastRunAt: Long
         get() = sp.getLong("last_run", 0L)
         set(v) = sp.edit().putLong("last_run", v).apply()

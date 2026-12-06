@@ -34,7 +34,17 @@ class OpenerWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx
             if (prefs.autoEnabled && prefs.intervalMinutes < 15) enqueueChain(ctx, ExistingWorkPolicy.KEEP)
             return Result.success()
         }
+        if (inputData.getBoolean(KEY_MARKET, false)) {
+            // Relevé du Marché : après une ouverture en cours, on réessaie plus tard.
+            if (!AutoOpener.busy.compareAndSet(false, true)) return if (runAttemptCount < 5) Result.retry() else Result.success()
+            try {
+                val r = withContext(Dispatchers.Main) { AutoOpener.readMarket(ctx) }
+                AutoOpener.recordMarket(ctx, r)
+            } finally { AutoOpener.busy.set(false) }
+            return Result.success()
+        }
         val chained = inputData.getBoolean(KEY_CHAIN, false)
+        var openedNow = 0
         if (!AutoOpener.busy.compareAndSet(false, true)) {
             prefs.addLog("[auto] Ignoré : une ouverture est déjà en cours.")
             return Result.success()
@@ -59,6 +69,7 @@ class OpenerWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx
             val summary = AutoOpener.record(ctx, report, "auto")
 
             val opened = report.optInt("opened")
+            openedNow = opened
             when {
                 opened > 0 -> Notifs.result(ctx, summary.substringBefore(','), summary)
                 report.optString("reason") == "login" && !prefs.sessionAlertSent -> {
@@ -69,6 +80,9 @@ class OpenerWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx
         } finally {
             AutoOpener.busy.set(false)
             Notifs.showStatus(ctx)
+            // Valeur des nouvelles cartes : relevé du Marché, au plus une fois toutes les 30 min.
+            if (openedNow > 0 && prefs.marketPrices && System.currentTimeMillis() - prefs.marketTriedAt > MARKET_MIN_GAP_MS)
+                readMarket(ctx, ExistingWorkPolicy.KEEP)
             // Passage suivant de la chaîne, placé derrière celui-ci.
             if (chained && prefs.autoEnabled && prefs.intervalMinutes < 15) enqueueChain(ctx, ExistingWorkPolicy.APPEND_OR_REPLACE)
         }
@@ -81,6 +95,9 @@ class OpenerWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx
         private const val CHAIN = "wm_auto_chain"
         private const val KEY_CHAIN = "chain"
         private const val KEY_WATCHDOG = "watchdog"
+        private const val MARKET = "wm_market"
+        private const val KEY_MARKET = "market"
+        private const val MARKET_MIN_GAP_MS = 30 * 60 * 1000L
 
         private val constraints = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
 
@@ -130,6 +147,19 @@ class OpenerWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx
             )
         }
 
+        /** Relevé du Marché (lecture seule) dans une tâche à part. */
+        fun readMarket(context: Context, policy: ExistingWorkPolicy = ExistingWorkPolicy.KEEP) {
+            WorkManager.getInstance(context).enqueueUniqueWork(
+                MARKET, policy,
+                OneTimeWorkRequestBuilder<OpenerWorker>()
+                    .setConstraints(constraints)
+                    .setInputData(workDataOf(KEY_MARKET to true))
+                    .setBackoffCriteria(androidx.work.BackoffPolicy.LINEAR, 30, TimeUnit.SECONDS)
+                    .build()
+            )
+        }
+
+        fun marketName() = MARKET
         fun periodicName() = PERIODIC
         fun chainName() = CHAIN
         fun onceName() = ONCE

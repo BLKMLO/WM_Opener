@@ -80,8 +80,8 @@ class OpenerWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx
         } finally {
             AutoOpener.busy.set(false)
             Notifs.showStatus(ctx)
-            // Valeur des nouvelles cartes : relevé du Marché, au plus une fois toutes les 30 min.
-            if (openedNow > 0 && prefs.marketPrices && System.currentTimeMillis() - prefs.marketTriedAt > MARKET_MIN_GAP_MS)
+            // Prix des nouvelles cartes : relevé après chaque passage qui a ouvert des paquets.
+            if (openedNow > 0 && prefs.marketPrices)
                 readMarket(ctx, ExistingWorkPolicy.KEEP)
             // Passage suivant de la chaîne, placé derrière celui-ci.
             if (chained && prefs.autoEnabled && prefs.intervalMinutes < 15) enqueueChain(ctx, ExistingWorkPolicy.APPEND_OR_REPLACE)
@@ -98,7 +98,6 @@ class OpenerWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx
         private const val MARKET = "wm_market"
         private const val KEY_MARKET = "market"
         private const val KEY_FORCE = "force"
-        private const val MARKET_MIN_GAP_MS = 30 * 60 * 1000L
 
         private val constraints = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
 

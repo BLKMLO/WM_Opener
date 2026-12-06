@@ -43,13 +43,22 @@ object Market {
     /** Prix d'une carte : même rareté et même nom (accents et casse ignorés). */
     fun lookup(prices: Map<String, Price>, c: Card): Price? = prices[key(c.rarity, c.name)]
 
-    /** Cartes à relever : vues dans l'historique, sans prix ou relevées il y a plus de [maxAgeMs]. */
-    fun toCheck(ctx: Context, force: Boolean = false, max: Int = 20, maxAgeMs: Long = 6 * 3600_000L, now: Long = System.currentTimeMillis()): List<Card> {
+    /**
+     * Cartes à relever, [max] au plus : d'abord celles jamais relevées (les plus récentes d'abord),
+     * puis celles des 3 derniers jours dont le prix a plus de [maxAgeMs]. [force] (bouton « Actualiser ») :
+     * les fiches illisibles (-2) sont aussi relues.
+     */
+    fun toCheck(ctx: Context, force: Boolean = false, max: Int = 60, maxAgeMs: Long = 6 * 3600_000L, now: Long = System.currentTimeMillis()): List<Card> {
         val prices = all(ctx)
-        return History.all(ctx).asSequence().flatMap { it.cards.asSequence() }
-            .distinctBy { key(it.rarity, it.name) }
-            .filter { c -> prices[key(c.rarity, c.name)]?.let { now - it.time > maxAgeMs || (force && it.price == -2L) } ?: true }
-            .take(max).toList()
+        val seen = History.all(ctx).asSequence()
+            .flatMap { e -> e.cards.asSequence().map { it to e.time } }
+            .distinctBy { key(it.first.rarity, it.first.name) }.toList()
+        val fresh = seen.filter { prices[key(it.first.rarity, it.first.name)] == null }
+        val stale = seen.filter { (c, t) ->
+            val p = prices[key(c.rarity, c.name)] ?: return@filter false
+            (force && p.price == -2L) || (now - p.time > maxAgeMs && now - t < 3 * 86400_000L)
+        }
+        return (fresh + stale).map { it.first }.take(max)
     }
 
     /** Enregistre un relevé (rapport de market.js) ; renvoie le nombre de cartes mises à jour. */

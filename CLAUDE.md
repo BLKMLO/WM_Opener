@@ -187,6 +187,20 @@ Préférences : ne jamais inventer de chiffre, signaler les données manquantes,
   Maquette fidèle (feuille hors `main` sans role=dialog, ouverture sur pointerup, contenu de l'onglet en frère de l'en-tête,
   puce ×) : 1.5.1 lit 35 caractères comme en réel ; 1.5.2 lit 1 (prix reporté) et 1 250. Pas encore testé sur le vrai site.
 
+- Relevé réel 1.5.2 (17:34) : **ça marche** : 20 cartes, 8 prix, 11 « aucune vente », 1 « prix non repéré » (Astonvilla,
+  cause inconnue : déroulé coupé dans le texte copié). Textes réels de l'onglet : « ÉVOLUTION DES PRIX C 3 mois Tout PRIX
+  MOYEN · COMMUN 9 Pas de vente cette semaine · dernier prix : sem. du 9 nov. PLUS BAS 9 PLUS HAUT 9 VENTES 1 … 5 DERNIÈRES
+  VENTES· Commun » ; sans vente : « ÉVOLUTION DES PRIX Aucune vente pour l'instant. 5 DERNIÈRES VENTES· Toutes raretés ».
+  Capture site (Libération de la France, SR) : « PRIX MOYEN · SUPER RARE 38, Sem. du 23 nov. ×, Moyenne de la semaine,
+  PLUS BAS 4, PLUS HAUT 106, VENTES 23 ». Racine trouvée = `div.card-frame.relative.w-full.animate-fade-in-up.p-6.pt-14`.
+  Problème : SR « Libération de la France » à « — » car hors des 20 cartes du relevé (passage de 9 paquets = 45 cartes).
+- 1.5.3 (versionCode 17) : `Market.toCheck` 60 cartes max (jamais relevées d'abord, puis celles des 3 derniers jours au
+  prix > 6 h), budget 7 min, délai 8,5 min ; relevé après **chaque** passage avec paquets (plus d'écart de 30 min).
+  Affichage : prix | « aucune vente » (-1) | « ? » (-2) | « … » (pas relevé). Libellé avec la semaine (« · sem. du 16 nov. »).
+  Déroulé : seules les cartes non lues gardent leur détail ; compte rendu = non lues + déroulé, puis lues.
+  Release : le workflow n'envoie plus que la 1re section de RELEASE_NOTES.md (`LATEST_NOTES.md`, jusqu'au 1er « --- »),
+  demande de l'utilisatrice. Les releases ≤ 1.5.2 gardent le changelog complet.
+
 ## À faire / pistes
 - Ajuster `market.js` d'après le compte rendu « Valeur sur le Marché › détails » envoyé par l'utilisatrice.
 - Ajuster les regex par défaut quand l'utilisatrice enverra la sortie du Diagnostic ou d'« Ouvrir ici »

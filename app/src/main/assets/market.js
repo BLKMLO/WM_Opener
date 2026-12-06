@@ -14,8 +14,13 @@
   const report = (o) => { try { window.WMBridge.report(JSON.stringify(o)); } catch (e) {} };
   const progress = (o) => { try { window.WMBridge.progress(JSON.stringify(o)); } catch (e) {} };
   const trace = [];
-  // 1.5.1 : déroulé très détaillé (version de diagnostic), 400 lignes au plus.
-  const log = (s) => { trace.push(String(s).slice(0, 700)); if (trace.length > 400) trace.shift(); };
+  // Déroulé : détaillé seulement pour les cartes dont le prix n'a pas été lu (1.5.3 ; avant, le texte
+  // copié était trop long et coupé avant les échecs).
+  let cur = null;
+  const log = (s) => {
+    const line = String(s).slice(0, 700);
+    if (cur) cur.push(line); else { trace.push(line); if (trace.length > 300) trace.shift(); }
+  };
   const clean = (s) => (s || "").replace(/[\s  ]+/g, " ").trim();
   const norm = (s) => clean(s).normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
   const start = Date.now();
@@ -173,7 +178,10 @@
     for (const re of reLabels) { m = text.match(re); if (m) break; }
     if (m && num(m[2]) !== null) {
       let lb = clean(m[1]).toLowerCase();
-      if (/prix report/i.test(text)) lb += " (aucune vente, prix reporté)";
+      // « Pas de vente cette semaine · dernier prix : sem. du 16 nov. » (relevé réel 1.5.2)
+      const wk = text.match(/dernier prix\s*:?\s*(sem\.? du [^·]{1,20}?\.?)(?= PLUS| \d|$)/i) || text.match(/(sem\.? du \d{1,2} \S+)/i);
+      if (wk) lb += " · " + clean(wk[1]).toLowerCase();
+      if (/prix report|pas de vente cette semaine/i.test(text)) lb += " (pas de vente cette semaine)";
       return { price: num(m[2]), label: lb };
     }
     m = text.match(reW);
@@ -232,10 +240,20 @@
 
     const results = [];
     let diag = 0;
+    // Fin d'une carte : son déroulé n'est gardé que si le prix n'a pas été lu.
+    const flush = () => {
+      if (!cur) return;
+      const lines = cur, ok = cur.res && (cur.res.status === "ok" || cur.res.status === "none");
+      cur = null;
+      if (!ok) lines.forEach((l) => log(l));
+    };
     for (const c of cfg.cards || []) {
-      if (Date.now() - start > budget) { log("temps écoulé : arrêt"); break; }
+      if (Date.now() - start > budget) { flush(); log(`temps écoulé : arrêt (${(cfg.cards || []).length - results.length} cartes au prochain relevé)`); break; }
       const res = { rarity: c.rarity, name: c.name, status: "notfound", price: null, label: "" };
       results.push(res);
+      flush();
+      cur = [];
+      cur.res = res;
 
       if (detailTabs()) { log("une fiche est encore ouverte : fermeture"); await closeDetail(home); }
       const sb = searchBox();
@@ -302,12 +320,14 @@
       }
       progress({ done: results.length });
       await closeDetail(home);
-      if (location.pathname !== new URL(home).pathname) { log("retour à la Collection impossible : arrêt"); break; }
+      if (location.pathname !== new URL(home).pathname) { flush(); log("retour à la Collection impossible : arrêt"); break; }
     }
+    flush();
     const count = (s) => results.filter((r) => r.status === s).length;
     log(`bilan : ${count("ok")} prix, ${count("none")} sans vente, ${count("notfound")} introuvables, ${count("notab") + count("noprice") + count("refused")} non lus`);
     report({ ok: true, url: location.href, results, trace });
   } catch (e) {
+    if (cur) { cur.forEach((l) => trace.push(l)); cur = null; }
     report({ ok: false, reason: "error", error: String(e), trace, url: location.href });
   }
 })(__WM_CFG__);

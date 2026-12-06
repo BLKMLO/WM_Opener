@@ -1,3 +1,13 @@
+## WM Opener 1.5.3
+
+- **Toutes les cartes d'un passage ont leur prix** : le relevé est lancé après chaque passage qui ouvre des paquets (avant : au plus toutes les 30 min) et traite jusqu'à 60 cartes (avant : 20), les nouvelles d'abord. Avec 9 paquets (45 cartes), une partie restait sans prix, comme « Libération de la France ».
+- **Affichage plus clair** à droite de chaque carte : le prix en W, « aucune vente » (carte jamais vendue dans sa rareté), « … » (pas encore relevée), « ? » (fiche illisible). Avant, ces trois cas affichaient tous « — ».
+- **Semaine du prix** : quand la semaine en cours n'a pas eu de vente, le site affiche le prix de la dernière semaine avec ventes ; l'appli le note (ex. « prix moyen · sem. du 16 nov. »), visible en touchant une entrée.
+- **Compte rendu plus court** (« détails › Copier ») : les cartes non lues et leur déroulé viennent en premier ; le déroulé des cartes lues n'est plus recopié.
+- Les notes de chaque release GitHub ne contiennent plus que la dernière version.
+
+---
+
 ## WM Opener 1.5.2
 
 - **Prix du Marché enfin lus** : en 1.5.1, la fiche s'ouvrait et l'onglet « Marché » était bien sélectionné, mais l'appli lisait le prix dans l'en-tête de la fiche (nom + « Détails / Marché / Cadre ») au lieu du contenu de l'onglet, placé juste à côté. Elle lit maintenant toute la fiche, jusqu'à son bouton « Fermer ».

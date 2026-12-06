@@ -70,7 +70,7 @@ class ScreenshotTest {
         Market.update(ctx, org.json.JSONObject().put("results", org.json.JSONArray().put(listing("SR", "Marie Curie", 2400))), now - 2 * 86400_000L)
         Market.update(ctx, org.json.JSONObject().put("results", org.json.JSONArray()
             .put(listing("L", "Soleil", 12500)).put(listing("C", "Origami", 12))
-            .put(listing("R", "Pompéi", 180)).put(listing("UR", "Titanic", 5200)).put(listing("C", "Abeille", 9))), now)
+            .put(listing("R", "Pompéi", 180)).put(org.json.JSONObject().put("rarity", "C").put("name", "Chat").put("status", "none")).put(listing("UR", "Titanic", 5200)).put(listing("C", "Abeille", 9))), now)
         Prefs(ctx).apply { marketPrices = true; marketAt = now; marketTriedAt = now; marketSummary = "Prix : 6 cartes cherchées, 6 prix lus, 0 sans vente." }
         shot(MainActivity.TAB_HISTORY, "historique_marche")
     }

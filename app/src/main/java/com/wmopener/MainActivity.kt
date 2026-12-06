@@ -575,10 +575,16 @@ class MainActivity : Activity() {
         prices?.let { map ->
             val p = Market.lookup(map, c)
             addView(TextView(context).apply {
-                text = p?.takeIf { it.sold }?.let { Market.format(it.price) } ?: "—"
+                // Prix : W ; « aucune vente » : jamais vendue ; « ? » : fiche illisible ; « … » : pas encore relevée.
+                text = when {
+                    p == null -> "…"
+                    p.sold -> Market.format(p.price)
+                    p.price == -1L -> "aucune vente"
+                    else -> "?"
+                }
                 typeface = Typeface.MONOSPACE
-                textSize = 12f
-                // Prix relevé dans les dernières 24 h : lisible ; plus ancien : atténué.
+                textSize = if (p != null && p.price == -1L) 10f else 12f
+                // Prix relevé dans les dernières 24 h : lisible ; plus ancien ou absent : atténué.
                 setTextColor(getColor(if (p != null && p.sold && System.currentTimeMillis() - p.time < 24 * 3600_000L) R.color.muted else R.color.faint))
                 setPadding(dp(10), 0, 0, 0)
             }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
@@ -682,11 +688,12 @@ class MainActivity : Activity() {
     private fun showMarket() {
         val body = buildString {
             append("Dernier prix de chaque carte, lu sur sa fiche : l'appli ouvre la Collection en arrière-plan, ")
-            append("touche la carte, puis l'onglet « Marché ». Aucun achat, aucune vente, aucune enchère.\n")
-            append("« — » : prix pas encore relevé, carte jamais vendue ou fiche illisible (détail en touchant une entrée). ")
+            append("touche la carte, puis l'onglet « Marché », et lit le prix moyen de la dernière semaine avec des ventes. ")
+            append("Aucun achat, aucune vente, aucune enchère.\n")
+            append("« aucune vente » : jamais vendue (rareté de la carte). « … » : pas encore relevée. « ? » : fiche illisible. ")
             append("Prix atténué : relevé il y a plus de 24 h.\n\n")
-            append("Relevé automatique après un passage qui ouvre des paquets, au plus toutes les 30 min, ")
-            append("20 cartes au plus par relevé (les plus récentes d'abord). Un prix est relu au bout de 6 h.\n\n")
+            append("Relevé après chaque passage qui ouvre des paquets : 60 cartes au plus, les nouvelles d'abord, ")
+            append("puis celles des 3 derniers jours dont le prix a plus de 6 h.\n\n")
             if (prefs.marketSummary.isBlank()) append("Aucun relevé pour l'instant.")
             else {
                 append("Dernier relevé (${dayTime(prefs.marketTriedAt)}) : ").append(prefs.marketSummary).append("\n\n")

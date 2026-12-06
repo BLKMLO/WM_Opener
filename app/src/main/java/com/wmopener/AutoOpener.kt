@@ -194,8 +194,8 @@ object AutoOpener {
 
     /** Les fiches des cartes s'ouvrent depuis la Collection (onglet « Marché » = dernier prix). */
     const val MARKET_URL = "https://www.wiki-masters.com/collection"
-    private const val MARKET_BUDGET_MS = 4 * 60 * 1000L
-    private const val MARKET_TIMEOUT_MS = 6 * 60 * 1000L
+    private const val MARKET_BUDGET_MS = 7 * 60 * 1000L
+    private const val MARKET_TIMEOUT_MS = (8.5 * 60 * 1000).toLong()
 
     /** Ouverture en arrière-plan. À appeler sur le thread principal. */
     suspend fun runHeadless(context: Context, onProgress: (Int) -> Unit = {}): JSONObject {
@@ -301,25 +301,24 @@ object AutoOpener {
         prefs.marketTriedAt = System.currentTimeMillis()
         if (r.optBoolean("ok")) { Market.update(context, r); prefs.marketAt = System.currentTimeMillis() }
         if (r.optString("reason") == "nothing") { prefs.marketSummary = summary; return summary }
+        // Échecs et déroulé d'abord : le texte copié reste court et les problèmes ne sont pas coupés.
         val detail = buildString {
-            r.optJSONArray("results")?.let { a ->
-                if (a.length() > 0) append("Cartes cherchées :\n")
-                for (i in 0 until a.length()) a.optJSONObject(i)?.let {
-                    append("· ${it.optString("rarity")} ${it.optString("name")} → ")
-                    append(when (it.optString("status")) {
-                        "ok" -> "${Market.format(it.optLong("price"))} (« ${it.optString("label")} »)"
-                        "none" -> "aucune vente (« ${it.optString("label")} »)"
-                        "notfound" -> "introuvable dans la Collection"
-                        "notab" -> "onglet Marché introuvable"
-                        "noprice" -> "prix non repéré"
-                        else -> it.optString("status")
-                    }).append('\n')
-                }
+            val res = r.optJSONArray("results")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) } }.orEmpty()
+            fun line(o: JSONObject) = "· ${o.optString("rarity")} ${o.optString("name")} → " + when (o.optString("status")) {
+                "ok" -> "${Market.format(o.optLong("price"))} (${o.optString("label")})"
+                "none" -> "aucune vente"
+                "notfound" -> "introuvable dans la Collection"
+                "notab" -> "onglet Marché introuvable"
+                "noprice" -> "prix non repéré"
+                else -> o.optString("status")
             }
+            val (good, bad) = res.partition { it.optString("status") in setOf("ok", "none") }
+            if (bad.isNotEmpty()) { append("Non lues :\n"); bad.forEach { append(line(it)).append('\n') } }
             r.optJSONArray("trace")?.let { t ->
-                if (t.length() > 0) append("\nDéroulé :\n")
+                if (t.length() > 0) append(if (isEmpty()) "Déroulé :\n" else "\nDéroulé (cartes non lues seulement) :\n")
                 for (i in 0 until t.length()) append("· ").append(t.optString(i)).append('\n')
             }
+            if (good.isNotEmpty()) { append("\nLues :\n"); good.forEach { append(line(it)).append('\n') } }
             if (r.has("url")) append("\nPage : ").append(r.optString("url"))
         }
         prefs.marketSummary = summary

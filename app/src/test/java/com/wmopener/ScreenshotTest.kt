@@ -63,6 +63,16 @@ class ScreenshotTest {
     @Test fun auto() = shot(MainActivity.TAB_AUTO, "auto")
     @Test fun history() = shot(MainActivity.TAB_HISTORY, "historique")
 
+    /** Bas de l'onglet Auto : notifications (dont l'alerte UR/L), Marché, Historique. */
+    @Test fun autoSettings() {
+        val a = Robolectric.buildActivity(MainActivity::class.java,
+            android.content.Intent(ctx, MainActivity::class.java).putExtra(MainActivity.EXTRA_TAB, MainActivity.TAB_AUTO)).setup().get()
+        val sv = a.findViewById<android.widget.ScrollView>(R.id.pageAuto)
+        sv.scrollTo(0, a.findViewById<android.view.View>(R.id.rowNotifStatus).let { (it.parent as android.view.View).top - (60 * a.resources.displayMetrics.density).toInt() })
+        org.robolectric.shadows.ShadowLooper.idleMainLooper()
+        a.window.decorView.captureRoboImage("../docs/screenshots/auto_reglages.png")
+    }
+
     /** Valeurs du Marché (données de démonstration) : prix récent, prix ancien (atténué), « — ». */
     @Test fun historyMarket() {
         val now = System.currentTimeMillis()

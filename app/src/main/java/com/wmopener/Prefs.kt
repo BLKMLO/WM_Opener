@@ -50,6 +50,11 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("n_result", true)
         set(v) = sp.edit().putBoolean("n_result", v).apply()
 
+    /** Alerte (notification sonore) quand un paquet contient une carte UR ou L. */
+    var alertRare: Boolean
+        get() = sp.getBoolean("alert_rare", true)
+        set(v) = sp.edit().putBoolean("alert_rare", v).apply()
+
     /** Valeur des cartes sur le Marché dans l'historique (désactivée par défaut). */
     var marketPrices: Boolean
         get() = sp.getBoolean("market", false)
@@ -68,6 +73,14 @@ class Prefs(context: Context) {
     var marketDetail: String
         get() = sp.getString("market_detail", "")!!
         set(v) = sp.edit().putString("market_detail", v).apply()
+
+    /** Détail du dernier relevé qui a eu des « ? », gardé même si les relevés suivants n'en ont pas. */
+    var marketFails: String
+        get() = sp.getString("market_fails", "")!!
+        set(v) = sp.edit().putString("market_fails", v).apply()
+    var marketFailsAt: Long
+        get() = sp.getLong("market_fails_at", 0L)
+        set(v) = sp.edit().putLong("market_fails_at", v).apply()
 
     var lastRunAt: Long
         get() = sp.getLong("last_run", 0L)

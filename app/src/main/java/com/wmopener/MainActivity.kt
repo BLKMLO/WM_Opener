@@ -387,12 +387,13 @@ class MainActivity : Activity() {
             Triple(R.id.swNotifStatus, R.id.rowNotifStatus, "status"),
             Triple(R.id.swNotifRun, R.id.rowNotifRun, "run"),
             Triple(R.id.swNotifResult, R.id.rowNotifResult, "result"),
+            Triple(R.id.swAlertRare, R.id.rowAlertRare, "rare"),
         ).forEach { (swId, rowId, key) ->
             val s = findViewById<Switch>(swId)
             s.trackTintList = track
-            s.isChecked = when (key) { "status" -> prefs.notifStatus; "run" -> prefs.notifRun; else -> prefs.notifResult }
+            s.isChecked = when (key) { "status" -> prefs.notifStatus; "run" -> prefs.notifRun; "rare" -> prefs.alertRare; else -> prefs.notifResult }
             s.setOnCheckedChangeListener { _, on ->
-                when (key) { "status" -> prefs.notifStatus = on; "run" -> prefs.notifRun = on; else -> prefs.notifResult = on }
+                when (key) { "status" -> prefs.notifStatus = on; "run" -> prefs.notifRun = on; "rare" -> prefs.alertRare = on; else -> prefs.notifResult = on }
                 if (key == "status") Notifs.showStatus(this)
                 refreshAll()
             }
@@ -611,7 +612,7 @@ class MainActivity : Activity() {
                             append(when {
                                 pr == null -> "  — prix pas encore relevé"
                                 pr.price == -1L -> "  — aucune vente (${dayTime(pr.time)})"
-                                pr.price < 0 -> "  — prix non lu (${dayTime(pr.time)})"
+                                pr.price < 0 -> "  — prix non lu : ${Market.reason(pr.label)} (${dayTime(pr.time)}, essai ${pr.tries.coerceAtLeast(1)})"
                                 else -> "  ${Market.format(pr.price)} (${pr.label.ifBlank { "prix" }}, ${dayTime(pr.time)})"
                             })
                         }
@@ -655,6 +656,7 @@ class MainActivity : Activity() {
             if (on && prefs.marketAt == 0L) OpenerWorker.readMarket(this, androidx.work.ExistingWorkPolicy.KEEP)
             refreshAll()
         }
+        findViewById<View>(R.id.rowMarket).setOnClickListener { sw.toggle() }
         findViewById<View>(R.id.marketText).setOnClickListener { showMarket() }
         loadHistory()
     }
@@ -667,17 +669,17 @@ class MainActivity : Activity() {
     private fun refreshHistory() {
         prices = if (prefs.marketPrices) Market.all(this) else null
         findViewById<TextView>(R.id.marketInfo).text = when {
-            !prefs.marketPrices -> "Désactivée"
-            marketRunning -> "Relevé des prix en cours…"
-            prefs.marketAt > 0 -> "Relevé ${dayTime(prefs.marketAt)} · détails ›"
-            prefs.marketSummary.isNotBlank() -> "Pas encore de prix · détails ›"
-            else -> "Pas encore de relevé · toucher pour lancer"
+            marketRunning -> "en cours… ›"
+            prefs.marketAt > 0 -> "${dayTime(prefs.marketAt)} ›"
+            prefs.marketSummary.isNotBlank() -> "pas encore de prix ›"
+            else -> "aucun ›"
         }
         adapter.notifyDataSetChanged()
         val empty = history.isEmpty()
         findViewById<View>(R.id.historyList).visibility = if (empty) View.GONE else View.VISIBLE
         findViewById<View>(R.id.historyEmpty).visibility = if (empty) View.VISIBLE else View.GONE
-        findViewById<View>(R.id.btnClear).visibility = if (empty) View.INVISIBLE else View.VISIBLE
+        findViewById<View>(R.id.btnClear).alpha = if (empty) 0.4f else 1f
+        findViewById<TextView>(R.id.clearInfo).text = if (empty) "vide" else "${history.size} entrée${if (history.size > 1) "s" else ""}"
         val packs = history.sumOf { it.opened }
         findViewById<TextView>(R.id.historyTitle).text =
             if (empty) "Historique" else "$packs paquet${if (packs > 1) "s" else ""} · ${history.size} passage${if (history.size > 1) "s" else ""}"
@@ -693,11 +695,15 @@ class MainActivity : Activity() {
             append("« aucune vente » : jamais vendue (rareté de la carte). « … » : pas encore relevée. « ? » : fiche illisible. ")
             append("Prix atténué : relevé il y a plus de 24 h.\n\n")
             append("Relevé après chaque passage qui ouvre des paquets : 60 cartes au plus, les nouvelles d'abord, ")
-            append("puis celles des 3 derniers jours dont le prix a plus de 6 h.\n\n")
+            append("puis les « ? » (relues automatiquement jusqu'à ${Market.MAX_TRIES} fois), ")
+            append("puis celles des 3 derniers jours dont le prix a plus de 6 h. Une carte ratée a un 2e essai dans le même relevé.\n\n")
             if (prefs.marketSummary.isBlank()) append("Aucun relevé pour l'instant.")
             else {
                 append("Dernier relevé (${dayTime(prefs.marketTriedAt)}) : ").append(prefs.marketSummary).append("\n\n")
                 append(prefs.marketDetail)
+                // Dernier relevé sans échec : on garde le détail des derniers « ? » pour comprendre leur cause.
+                if (prefs.marketFails.isNotBlank() && prefs.marketFailsAt != prefs.marketTriedAt)
+                    append("\n\nDerniers échecs (relevé ${dayTime(prefs.marketFailsAt)}) :\n").append(prefs.marketFails)
             }
         }
         val d = AlertDialog.Builder(this)

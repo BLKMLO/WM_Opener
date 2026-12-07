@@ -19,10 +19,12 @@ object Notifs {
     const val CH_STATUS = "status"   // permanente tant que l'auto est actif
     const val CH_RUN = "run"         // pendant une ouverture (service de premier plan)
     const val CH_RESULT = "result"   // paquets ouverts, session expirée
+    const val CH_RARE = "rare"       // carte UR ou L obtenue (sonore)
 
     const val ID_STATUS = 1
     const val ID_RUN = 2
     private const val ID_RESULT = 3
+    private const val ID_RARE = 4
 
     private const val ACCENT = 0xFF34D399.toInt()
 
@@ -34,6 +36,7 @@ object Notifs {
             NotificationChannel(CH_RUN, "Ouverture en cours", NotificationManager.IMPORTANCE_LOW)
                 .apply { setShowBadge(false) },
             NotificationChannel(CH_RESULT, "Paquets ouverts", NotificationManager.IMPORTANCE_DEFAULT),
+            NotificationChannel(CH_RARE, "Carte UR ou L", NotificationManager.IMPORTANCE_HIGH),
         ))
     }
 
@@ -104,5 +107,31 @@ object Notifs {
             .setAutoCancel(true)
             .build()
         NotificationManagerCompat.from(ctx).notify(ID_RESULT, n)
+    }
+
+    /** Alerte carte UR ou L : notification sonore (contrairement aux autres), indépendante de « Résultats ». */
+    fun rare(ctx: Context, cards: List<Card>) {
+        if (!canPost(ctx)) return
+        channels(ctx)
+        val hasL = cards.any { it.rarity == "L" }
+        val title = when {
+            cards.size > 1 -> "${cards.size} cartes rares !"
+            hasL -> "Carte Légendaire !"
+            else -> "Carte Ultra Rare !"
+        }
+        val text = cards.joinToString(" · ") { "${it.rarity} ${it.name}" }
+        val n = NotificationCompat.Builder(ctx, CH_RARE)
+            .setSmallIcon(R.drawable.ic_stat)
+            .setColor(if (hasL) 0xFFFFE144.toInt() else 0xFFFA9931.toInt())
+            .setContentTitle(title)
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(Notification.CATEGORY_EVENT)
+            .setContentIntent(openApp(ctx, MainActivity.TAB_HISTORY))
+            .setAutoCancel(true)
+            .build()
+        // Identifiant propre à chaque alerte : deux alertes rapprochées restent visibles toutes les deux.
+        NotificationManagerCompat.from(ctx).notify(ID_RARE + (System.currentTimeMillis() / 1000 % 100000).toInt() * 10, n)
     }
 }

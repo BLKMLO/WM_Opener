@@ -162,6 +162,38 @@
             </LinearLayout>
             <Switch android:id="@+id/swNotifResult" android:layout_width="wrap_content" android:layout_height="wrap_content" android:thumbTint="@color/fg" />
         </LinearLayout>
+        <View style="@style/Divider" />
+        <LinearLayout android:id="@+id/rowAlertRare" style="@style/Row">
+            <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical" android:paddingTop="10dp" android:paddingBottom="10dp">
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Alerte carte UR ou L" android:textColor="@color/fg" android:textSize="15sp" />
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Notification sonore quand un paquet contient une Ultra Rare ou une Légendaire." android:textColor="@color/faint" android:textSize="12sp" />
+            </LinearLayout>
+            <Switch android:id="@+id/swAlertRare" android:layout_width="wrap_content" android:layout_height="wrap_content" android:thumbTint="@color/fg" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <TextView style="@style/Label" android:text="Marché" />
+    <LinearLayout style="@style/Panel">
+        <LinearLayout android:id="@+id/rowMarket" style="@style/Row">
+            <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical" android:paddingTop="10dp" android:paddingBottom="10dp">
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Valeur sur le Marché" android:textColor="@color/fg" android:textSize="15sp" />
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Prix de chaque carte dans l'historique (lecture seule)." android:textColor="@color/faint" android:textSize="12sp" />
+            </LinearLayout>
+            <Switch android:id="@+id/marketSwitch" android:layout_width="wrap_content" android:layout_height="wrap_content" android:thumbTint="@color/fg" />
+        </LinearLayout>
+        <View style="@style/Divider" />
+        <LinearLayout android:id="@+id/marketText" style="@style/Row">
+            <TextView style="@style/RowTitle" android:text="Dernier relevé" />
+            <TextView android:id="@+id/marketInfo" style="@style/RowValue" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <TextView style="@style/Label" android:text="Historique" />
+    <LinearLayout style="@style/Panel">
+        <LinearLayout android:id="@+id/btnClear" style="@style/Row">
+            <TextView style="@style/RowTitle" android:text="Effacer l'historique" android:textColor="@color/danger" />
+            <TextView android:id="@+id/clearInfo" style="@style/RowValue" />
+        </LinearLayout>
     </LinearLayout>
 
     <TextView style="@style/Label" android:text="Autorisations" />

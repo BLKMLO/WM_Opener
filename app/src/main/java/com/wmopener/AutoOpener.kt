@@ -290,6 +290,9 @@ object AutoOpener {
             val trace = r.optJSONArray("trace")?.let { t -> (0 until t.length()).map { t.optString(it) } }.orEmpty()
             History.add(context, Entry(System.currentTimeMillis(), source, n, cards,
                 if (cards.isEmpty()) summary else "", trace.takeLast(60)))
+            // Alerte carte UR ou L (réglable dans l'onglet Auto).
+            val rare = cards.filter { it.rarity == "UR" || it.rarity == "L" }
+            if (rare.isNotEmpty() && prefs.alertRare) Notifs.rare(context, rare)
         }
         return summary
     }
@@ -298,10 +301,12 @@ object AutoOpener {
     fun recordMarket(context: Context, r: JSONObject): String {
         val prefs = Prefs(context)
         val summary = Market.summarize(r)
-        prefs.marketTriedAt = System.currentTimeMillis()
+        val now = System.currentTimeMillis()
+        prefs.marketTriedAt = now
         if (r.optBoolean("ok")) { Market.update(context, r); prefs.marketAt = System.currentTimeMillis() }
         if (r.optString("reason") == "nothing") { prefs.marketSummary = summary; return summary }
         // Échecs et déroulé d'abord : le texte copié reste court et les problèmes ne sont pas coupés.
+        var badCount = 0
         val detail = buildString {
             val res = r.optJSONArray("results")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) } }.orEmpty()
             fun line(o: JSONObject) = "· ${o.optString("rarity")} ${o.optString("name")} → " + when (o.optString("status")) {
@@ -313,6 +318,7 @@ object AutoOpener {
                 else -> o.optString("status")
             }
             val (good, bad) = res.partition { it.optString("status") in setOf("ok", "none") }
+            badCount = bad.size
             if (bad.isNotEmpty()) { append("Non lues :\n"); bad.forEach { append(line(it)).append('\n') } }
             r.optJSONArray("trace")?.let { t ->
                 if (t.length() > 0) append(if (isEmpty()) "Déroulé :\n" else "\nDéroulé (cartes non lues seulement) :\n")
@@ -323,6 +329,7 @@ object AutoOpener {
         }
         prefs.marketSummary = summary
         prefs.marketDetail = detail
+        if (badCount > 0) { prefs.marketFails = detail.substringBefore("\nLues :"); prefs.marketFailsAt = now }
         prefs.addLog("[marché] $summary")
         return summary
     }

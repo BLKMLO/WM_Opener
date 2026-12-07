@@ -140,10 +140,17 @@
   };
 
   // Carte de la Collection : titre au nom exact, de préférence avec le badge de la même rareté.
+  // À défaut (1.5.4) : même nom sans ponctuation, ou titre qui commence par le nom (compteur « ×2 »…).
+  const loose = (s) => norm(s).replace(/[^\p{L}\p{N}]+/gu, " ").trim();
   const findCard = (name, rarity) => {
-    const want = norm(name);
-    const hits = [...document.querySelectorAll("h1,h2,h3,h4")]
-      .filter((h) => norm(h.textContent) === want && !inChrome(h) && !(dialog() && dialog().contains(h)));
+    const want = norm(name), wl = loose(name);
+    // Titres de la Collection seulement (pas celui d'une fiche restée ouverte).
+    const dlg = dialog(), dt = detailTabs(), sheet = dt && dt.group.parentElement;
+    const titles = [...document.querySelectorAll("h1,h2,h3,h4")]
+      .filter((h) => !inChrome(h) && !(dlg && dlg.contains(h)) && !(sheet && sheet.contains(h)));
+    let hits = titles.filter((h) => norm(h.textContent) === want);
+    if (!hits.length) hits = titles.filter((h) => loose(h.textContent) === wl);
+    if (!hits.length && wl.length >= 4) hits = titles.filter((h) => loose(h.textContent).startsWith(wl + " "));
     let best = null;
     for (const h of hits) {
       let block = h.parentElement;
@@ -247,33 +254,39 @@
       cur = null;
       if (!ok) lines.forEach((l) => log(l));
     };
-    for (const c of cfg.cards || []) {
-      if (Date.now() - start > budget) { flush(); log(`temps écoulé : arrêt (${(cfg.cards || []).length - results.length} cartes au prochain relevé)`); break; }
-      const res = { rarity: c.rarity, name: c.name, status: "notfound", price: null, label: "" };
-      results.push(res);
+    // Lecture d'une carte ; renvoie false s'il faut arrêter le relevé.
+    const readCard = async (c, res, pass) => {
+      res.status = "notfound";
       flush();
       cur = [];
       cur.res = res;
+      if (pass > 1) log(`(2e essai)`);
 
       if (detailTabs()) { log("une fiche est encore ouverte : fermeture"); await closeDetail(home); }
       const sb = searchBox();
-      if (sb) { setInput(sb, c.name); await sleep(1200); }
+      let card = null;
+      if (sb) {
+        // Recherche : on attend que la liste se mette à jour (jusqu'à 8 s ; avant 1.5.4, 1,2 s fixes).
+        if (pass > 1 || sb.value === c.name) { setInput(sb, ""); await sleep(500); }
+        setInput(sb, c.name);
+        await sleep(600);
+        for (let t = 0; t < 19 && !card; t++) { card = findCard(c.name, c.rarity); if (!card) await sleep(400); }
+      } else card = findCard(c.name, c.rarity);
       log(`— ${c.rarity} ${c.name} — url ${location.pathname}, recherche ${sb ? "« " + sb.value + " »" : "absente"}, ` +
         `${document.querySelectorAll("[style*='rarity']").length} badges, titres ${JSON.stringify([...document.querySelectorAll("h1,h2,h3,h4")].filter((h) => !inChrome(h)).slice(0, 6).map((h) => clean(h.textContent).slice(0, 30)))}`);
-      let card = findCard(c.name, c.rarity);
-      // Sans recherche : défilement pour charger plus de cartes.
-      for (let s = 0; !card && !sb && s < 10; s++) {
+      // Sans recherche, ou recherche sans résultat visible : défilement pour charger plus de cartes.
+      for (let s = 0; !card && s < (sb ? 4 : 10); s++) {
         window.scrollTo(0, document.documentElement.scrollHeight);
         await sleep(900);
         card = findCard(c.name, c.rarity);
       }
-      if (!card) { log(`${c.name} : introuvable dans la Collection`); continue; }
+      if (!card) { log(`${c.name} : introuvable dans la Collection`); window.scrollTo(0, 0); return true; }
       log(`cible : ${desc(card)} · chemin ${chain(card)}`);
 
       card.scrollIntoView({ block: "center" });
       await sleep(300);
       const t0 = label(card);
-      if (t0.length < 40 && NEVER.test(t0)) { res.status = "refused"; log(`clic refusé : « ${t0} »`); continue; }
+      if (t0.length < 40 && NEVER.test(t0)) { res.status = "refused"; log(`clic refusé : « ${t0} »`); return true; }
       // Ouverture de la fiche : trois façons de toucher, jusqu'à voir « Détails / Marché / Cadre ».
       let dt = null;
       for (const [how, fn] of TAPS) {
@@ -294,7 +307,7 @@
           res.status = "notab";
           log(`${c.name} : fiche non ouverte, onglet « Marché » introuvable`);
           await closeDetail(home);
-          continue;
+          return true;
         }
       }
       const root = detailRoot(tab, c.name);
@@ -307,6 +320,8 @@
         log(`onglet par ${how} : ${p ? "prix lu" : "rien"}, url ${before} → ${location.pathname}, sélection ${tab.getAttribute("aria-selected") || tab.getAttribute("data-state") || "?"}`);
         if (p || location.pathname !== before) break;
       }
+      // Onglet sélectionné mais données encore en chargement (réseau lent) : jusqu'à 8 s de plus.
+      for (let t = 0; t < 16 && !p && !/^\/marketplace/.test(location.pathname); t++) { await sleep(500); p = readPrice(root); }
       if (/^\/marketplace/.test(location.pathname)) log(`${c.name} : le clic a mené au Marché général`);
       log(`texte lu (${lastText.length} car.) : « ${lastText.slice(0, 500)} »`);
       if (!p) {
@@ -320,7 +335,28 @@
       }
       progress({ done: results.length });
       await closeDetail(home);
-      if (location.pathname !== new URL(home).pathname) { flush(); log("retour à la Collection impossible : arrêt"); break; }
+      if (location.pathname !== new URL(home).pathname) { flush(); log("retour à la Collection impossible : arrêt"); return false; }
+      return true;
+    };
+
+    const cards = cfg.cards || [];
+    let stop = false;
+    for (const c of cards) {
+      if (Date.now() - start > budget) { flush(); log(`temps écoulé : arrêt (${cards.length - results.length} cartes au prochain relevé)`); stop = true; break; }
+      const res = { rarity: c.rarity, name: c.name, status: "notfound", price: null, label: "" };
+      results.push(res);
+      if (!(await readCard(c, res, 1))) { stop = true; break; }
+    }
+    // Deuxième essai (1.5.4) pour les cartes non lues, s'il reste du temps : la plupart des échecs
+    // sont passagers (liste pas encore filtrée, fiche lente à charger).
+    const failed = results.filter((r) => !["ok", "none"].includes(r.status));
+    if (!stop && failed.length) {
+      flush();
+      log(`2e essai pour ${failed.length} carte(s) non lue(s)`);
+      for (const res of failed) {
+        if (Date.now() - start > budget) { flush(); log("temps écoulé : 2e essai interrompu"); break; }
+        if (!(await readCard(res, res, 2))) break;
+      }
     }
     flush();
     const count = (s) => results.filter((r) => r.status === s).length;

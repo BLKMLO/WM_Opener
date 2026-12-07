@@ -1,3 +1,14 @@
+## WM Opener 1.5.4
+
+- **Moins de « ? » dans les prix** : quand la recherche de la Collection mettait plus d'1,2 s à répondre, la carte était déclarée introuvable. L'appli attend maintenant jusqu'à 8 s que la liste se mette à jour, fait défiler si besoin, et accepte un titre au nom légèrement différent (ponctuation, compteur). Le contenu de l'onglet « Marché » a aussi 8 s de plus pour charger.
+- **Deuxième essai** dans le même relevé pour chaque carte non lue.
+- **Les « ? » sont relus automatiquement** aux relevés suivants (jusqu'à 4 fois). Avant, ils attendaient 6 h ou le bouton « Actualiser ». Un prix déjà connu n'est plus remplacé par « ? » après un échec passager.
+- La cause d'un « ? » est affichée en touchant l'entrée (introuvable, fiche non ouverte, prix non repéré), et « Dernier relevé › » garde le détail du dernier relevé qui a eu des échecs.
+- **Alerte carte UR ou L** (onglet Auto › Notifications, activée par défaut) : notification sonore avec le nom des cartes.
+- **Tous les réglages dans l'onglet Auto** : « Valeur sur le Marché » (interrupteur et dernier relevé) et « Effacer l'historique » ont quitté l'onglet Historique, qui ne montre plus que les cartes.
+
+---
+
 ## WM Opener 1.5.3
 
 - **Toutes les cartes d'un passage ont leur prix** : le relevé est lancé après chaque passage qui ouvre des paquets (avant : au plus toutes les 30 min) et traite jusqu'à 60 cartes (avant : 20), les nouvelles d'abord. Avec 9 paquets (45 cartes), une partie restait sans prix, comme « Libération de la France ».

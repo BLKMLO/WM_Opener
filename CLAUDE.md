@@ -201,6 +201,17 @@ Préférences : ne jamais inventer de chiffre, signaler les données manquantes,
   Release : le workflow n'envoie plus que la 1re section de RELEASE_NOTES.md (`LATEST_NOTES.md`, jusqu'au 1er « --- »),
   demande de l'utilisatrice. Les releases ≤ 1.5.2 gardent le changelog complet.
 
+- 2026-12-07 : capture de l'historique avec beaucoup de « ? » (passage auto de 11:24 : 2 prix lus sur 10). Cause exacte
+  **inconnue** : le compte rendu envoyé était celui du relevé suivant (12:47, 10/10 lus). Hypothèse retenue : recherche de
+  la Collection plus lente que les 1,2 s fixes → « introuvable » (reproduit en maquette : recherche à 2,5 s = 0/6 en 1.5.3).
+- 1.5.4 (versionCode 18) : market.js attend la liste filtrée jusqu'à 8 s, défile si besoin, correspondance souple du nom
+  (sans ponctuation, ou titre qui commence par le nom), 8 s de plus pour le contenu de l'onglet, 2e essai dans le même
+  relevé. `Price.tries` (JSON « n ») : les -2 sont relus à chaque relevé jusqu'à `Market.MAX_TRIES` = 4 ; un prix connu
+  n'est plus écrasé par un échec. `Market.reason()` affiche la cause en touchant l'entrée. `Prefs.marketFails/At` garde le
+  détail du dernier relevé avec échecs. Alerte UR/L : `Prefs.alertRare` (true par défaut), canal `rare` IMPORTANCE_HIGH
+  sonore, `Notifs.rare` appelé dans `AutoOpener.record`. Réglages regroupés dans l'onglet Auto (sections Marché et
+  Historique) ; l'onglet Historique ne garde que le titre et la liste. Test `MarketTest`, capture `auto_reglages.png`.
+
 ## À faire / pistes
 - Ajuster `market.js` d'après le compte rendu « Valeur sur le Marché › détails » envoyé par l'utilisatrice.
 - Ajuster les regex par défaut quand l'utilisatrice enverra la sortie du Diagnostic ou d'« Ouvrir ici »

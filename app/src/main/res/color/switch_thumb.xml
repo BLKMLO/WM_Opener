@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Interrupteurs : rond à la couleur d'accent quand c'est activé (le vert ne sert plus à distinguer). -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_checked="true" android:color="@color/accent" />
+    <item android:color="@color/thumb" />
+</selector>

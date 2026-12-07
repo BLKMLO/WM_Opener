@@ -1,21 +1,25 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Palette reprise du CSS de wiki-masters.com (thème sombre). -->
-    <color name="bg">#0C0D0C</color>
-    <color name="surface">#131615</color>
-    <color name="surface_hi">#1B1F1D</color>
-    <color name="line">#2E3431</color>
-    <color name="fg">#F2F4F3</color>
-    <color name="muted">#8A958F</color>
-    <color name="faint">#59625D</color>
-    <color name="accent">#34D399</color>
-    <color name="accent_ink">#06261A</color>
-    <color name="danger">#F07167</color>
+    <!-- Thème Beige (clair). Le thème Noir est dans values-night ; le choix se fait dans Auto › Apparence. -->
+    <color name="bg">#F3EDE3</color>
+    <color name="surface">#FBF8F3</color>
+    <color name="surface_hi">#EEE6D9</color>
+    <color name="line">#E1D6C6</color>
+    <color name="fg">#2B251E</color>
+    <color name="muted">#7D7163</color>
+    <color name="faint">#A89C8C</color>
+    <color name="accent">#2B251E</color>
+    <color name="accent_ink">#FBF8F3</color>
+    <color name="accent_soft">#142B251E</color>
+    <color name="ripple">#1F2B251E</color>
+    <color name="thumb">#FFFFFF</color>
+    <color name="danger">#B9473D</color>
 
-    <color name="r_c">#B8F2D5</color>
-    <color name="r_pc">#B1CFF2</color>
-    <color name="r_r">#C6A7F2</color>
-    <color name="r_sr">#ED6FA3</color>
-    <color name="r_ur">#FA9931</color>
-    <color name="r_l">#FFE144</color>
+    <!-- Raretés, assombries pour rester lisibles sur fond clair. -->
+    <color name="r_c">#2F9468</color>
+    <color name="r_pc">#3A72B8</color>
+    <color name="r_r">#7A52C4</color>
+    <color name="r_sr">#C83C76</color>
+    <color name="r_ur">#D7701A</color>
+    <color name="r_l">#B48A00</color>
 </resources>

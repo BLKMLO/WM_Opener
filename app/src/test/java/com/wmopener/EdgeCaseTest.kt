@@ -23,17 +23,21 @@ class EdgeCaseTest {
 
     @Before fun setup() { History.clear(ctx); Market.clear(ctx) }
 
-    /** Une Légendaire parmi 250 communes doit rester visible dans la barre de la notification. */
-    @Test fun rareSegmentVisible() {
-        val bmp = Notifs.rarityBar(mapOf("C" to 250, "L" to 1))
-        val px = bmp.getPixel(bmp.width - 10, bmp.height / 2)
-        assertEquals(0xFFFFE144.toInt(), px)
-        assertEquals(0xFFB8F2D5.toInt(), bmp.getPixel(bmp.width / 2, bmp.height / 2))
+    /** Une Légendaire parmi 250 communes reste visible dans l'anneau de la notification. */
+    @Test fun rareArcVisible() {
+        val bmp = Notifs.rarityRing(mapOf("C" to 250, "L" to 1))
+        // Couleur L (#F2C300) quelque part sur le cercle.
+        val size = bmp.width; val r = size / 2 - size * 0.135
+        val found = (0 until 360).any { d ->
+            val a = Math.toRadians(d.toDouble())
+            bmp.getPixel((size / 2 + r * Math.cos(a)).toInt(), (size / 2 + r * Math.sin(a)).toInt()) == 0xFFF2C300.toInt()
+        }
+        assertTrue(found)
     }
 
-    @Test fun emptyBarIsGrey() {
-        val bmp = Notifs.rarityBar(History.RARITY_ORDER.associateWith { 0 })
-        assertEquals(0xFF2E3431.toInt(), bmp.getPixel(bmp.width / 2, bmp.height / 2))
+    @Test fun emptyRingIsGrey() {
+        val bmp = Notifs.rarityRing(History.RARITY_ORDER.associateWith { 0 })
+        assertEquals(0x669E9E9E, bmp.getPixel(bmp.width / 2, (bmp.width * 0.135).toInt()))
     }
 
     /** Même carte, accents, casse et espaces insécables différents : même prix. */

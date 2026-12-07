@@ -27,7 +27,8 @@ object Notifs {
     private const val ID_RARE = 4
     const val ID_MARKET = 5
 
-    private const val ACCENT = 0xFF34D399.toInt()
+    /** Couleur des notifications (pastille de l'icône) : caramel, assorti aux thèmes Noir et Beige. */
+    private const val ACCENT = 0xFFA47B4F.toInt()
 
     fun channels(ctx: Context) {
         val nm = ctx.getSystemService(NotificationManager::class.java)
@@ -67,55 +68,52 @@ object Notifs {
         else -> null
     }
 
-    /** Couleurs des raretés (celles du site), de la plus basse à la plus haute. */
-    private val RARITY_COLORS = mapOf(
-        "C" to 0xFFB8F2D5.toInt(), "PC" to 0xFFB1CFF2.toInt(), "R" to 0xFFC6A7F2.toInt(),
-        "SR" to 0xFFED6FA3.toInt(), "UR" to 0xFFFA9931.toInt(), "L" to 0xFFFFE144.toInt(),
+    /** Raretés, en teintes moyennes lisibles sur un volet de notifications clair comme sombre. */
+    private val RING_COLORS = mapOf(
+        "C" to 0xFF5CCB98.toInt(), "PC" to 0xFF6FA3E0.toInt(), "R" to 0xFFA07FE6.toInt(),
+        "SR" to 0xFFE05A92.toInt(), "UR" to 0xFFF28A1E.toInt(), "L" to 0xFFF2C300.toInt(),
     )
 
     /**
-     * Barre des cartes du jour : un segment par rareté, proportionnel au nombre de cartes (comme la
-     * barre de l'onglet Auto). Dessinée en image : les RemoteViews ne savent pas régler des poids.
+     * Anneau des cartes du jour, un arc par rareté (proportionnel, avec un minimum pour qu'une
+     * Légendaire parmi beaucoup de communes reste visible). Gris si aucune carte.
      */
-    fun rarityBar(counts: Map<String, Int>, w: Int = 1000, h: Int = 14): android.graphics.Bitmap {
-        val bmp = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
+    fun rarityRing(counts: Map<String, Int>, size: Int = 192): android.graphics.Bitmap {
+        val bmp = android.graphics.Bitmap.createBitmap(size, size, android.graphics.Bitmap.Config.ARGB_8888)
         val c = android.graphics.Canvas(bmp)
-        val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
-        val r = h / 2f
-        // Coins arrondis de toute la barre.
-        val clip = android.graphics.Path().apply { addRoundRect(0f, 0f, w.toFloat(), h.toFloat(), r, r, android.graphics.Path.Direction.CW) }
-        c.clipPath(clip)
-        val total = counts.values.sum()
+        val stroke = size * 0.15f
+        val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            style = android.graphics.Paint.Style.STROKE; strokeWidth = stroke; strokeCap = android.graphics.Paint.Cap.BUTT
+        }
+        val pad = stroke / 2 + size * 0.06f
+        val oval = android.graphics.RectF(pad, pad, size - pad, size - pad)
+        val parts = History.RARITY_ORDER.filter { (counts[it] ?: 0) > 0 }
+        val total = parts.sumOf { counts[it] ?: 0 }
         if (total == 0) {
-            paint.color = 0xFF2E3431.toInt()
-            c.drawRect(0f, 0f, w.toFloat(), h.toFloat(), paint)
+            paint.color = 0x669E9E9E
+            c.drawArc(oval, 0f, 360f, false, paint)
             return bmp
         }
-        val gap = 4f
-        var x = 0f
-        val parts = History.RARITY_ORDER.filter { (counts[it] ?: 0) > 0 }
-        // Largeur minimale par rareté présente : une Légendaire parmi 250 communes reste visible.
-        val minW = 36f
-        val free = (w - minW * parts.size).coerceAtLeast(0f)
-        parts.forEachIndexed { i, rar ->
-            val width = minW + free * (counts[rar] ?: 0) / total.toFloat()
-            paint.color = RARITY_COLORS[rar] ?: 0xFF59625D.toInt()
-            c.drawRect(x, 0f, x + width - if (i < parts.size - 1) gap else 0f, h.toFloat(), paint)
-            x += width
+        val gap = if (parts.size > 1) 6f else 0f
+        val minSweep = 16f
+        val free = (360f - parts.size * (gap + minSweep)).coerceAtLeast(0f)
+        var start = -90f
+        for (r in parts) {
+            val sweep = minSweep + free * (counts[r] ?: 0) / total
+            paint.color = RING_COLORS[r] ?: 0xFF9E9E9E.toInt()
+            c.drawArc(oval, start + gap / 2, sweep, false, paint)
+            start += sweep + gap
         }
         return bmp
     }
 
-    private fun span(sb: android.text.SpannableStringBuilder, text: String, color: Int, bold: Boolean = false) {
-        val start = sb.length
-        sb.append(text)
-        sb.setSpan(android.text.style.ForegroundColorSpan(color), start, sb.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-        if (bold) sb.setSpan(android.text.style.StyleSpan(android.graphics.Typeface.BOLD), start, sb.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-    }
+    /** Nombre de cartes du jour par rareté. */
+    private fun todayCounts(today: List<Entry>) =
+        History.RARITY_ORDER.associateWith { r -> today.sumOf { e -> e.cards.count { it.rarity == r } } }
 
     /**
-     * Notification permanente, compacte (une ligne et une barre, sans boutons) : « ● AUTO  17 paquets »,
-     * l'heure du prochain passage, et la barre des cartes du jour aux couleurs des raretés.
+     * Notification permanente : notification Android ordinaire, deux lignes (paquets du jour, prochain
+     * passage), sans boutons ; la couleur vient de l'anneau des raretés du jour.
      */
     fun showStatus(ctx: Context) {
         val prefs = Prefs(ctx)
@@ -128,31 +126,13 @@ object Notifs {
         }.timeInMillis
         val today = History.all(ctx).filter { it.time >= startOfDay }
         val packs = today.sumOf { it.opened }
-        val counts = History.RARITY_ORDER.associateWith { r -> today.sumOf { e -> e.cards.count { it.rarity == r } } }
         val next = nextRun(prefs)
-        val packsText = "$packs paquet${if (packs > 1) "s" else ""}"
-
-        val left = android.text.SpannableStringBuilder().also {
-            span(it, "● AUTO", ACCENT, bold = true)
-            span(it, "   $packsText", 0xFF8A958F.toInt())
-        }
-        val right = android.text.SpannableStringBuilder().also {
-            span(it, "→ ", 0xFF59625D.toInt())
-            span(it, next?.let(::hhmm) ?: "bientôt", 0xFFF2F4F3.toInt(), bold = true)
-        }
-        val views = android.widget.RemoteViews(ctx.packageName, R.layout.notif_status).apply {
-            setTextViewText(R.id.nLeft, left)
-            setTextViewText(R.id.nRight, right)
-            setImageViewBitmap(R.id.nBar, rarityBar(counts))
-        }
         val n = NotificationCompat.Builder(ctx, CH_STATUS)
             .setSmallIcon(R.drawable.ic_stat)
             .setColor(ACCENT)
-            // Textes repris par l'écran de verrouillage et l'accessibilité (la vue personnalisée les remplace ailleurs).
-            .setContentTitle("Ouverture auto · $packsText aujourd'hui")
-            .setContentText("Prochain passage ${next?.let { "≈ " + hhmm(it) } ?: "bientôt"}")
-            .setCustomContentView(views)
-            .setStyle(NotificationCompat.DecoratedCustomViewStyle())
+            .setLargeIcon(rarityRing(todayCounts(today)))
+            .setContentTitle("$packs paquet${if (packs > 1) "s" else ""} aujourd'hui")
+            .setContentText("Prochain passage ${next?.let { "à " + hhmm(it) } ?: "bientôt"}")
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setShowWhen(false)

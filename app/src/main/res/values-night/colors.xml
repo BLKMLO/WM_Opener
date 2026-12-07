@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Thème Noir : gris neutres, sans teinte verte. -->
+    <color name="bg">#0B0B0B</color>
+    <color name="surface">#151515</color>
+    <color name="surface_hi">#1E1E1E</color>
+    <color name="line">#2B2B2B</color>
+    <color name="fg">#F3F3F3</color>
+    <color name="muted">#9B9B9B</color>
+    <color name="faint">#5F5F5F</color>
+    <color name="accent">#F3F3F3</color>
+    <color name="accent_ink">#0B0B0B</color>
+    <color name="accent_soft">#1AFFFFFF</color>
+    <color name="ripple">#1FFFFFFF</color>
+    <color name="thumb">#9B9B9B</color>
+    <color name="danger">#F07167</color>
+
+    <!-- Raretés : couleurs du site. -->
+    <color name="r_c">#B8F2D5</color>
+    <color name="r_pc">#B1CFF2</color>
+    <color name="r_r">#C6A7F2</color>
+    <color name="r_sr">#ED6FA3</color>
+    <color name="r_ur">#FA9931</color>
+    <color name="r_l">#FFE144</color>
+</resources>

@@ -282,9 +282,15 @@ object AutoOpener {
     fun record(context: Context, r: JSONObject, source: String): String {
         val prefs = Prefs(context)
         val summary = summarize(r)
-        prefs.addLog("[$source] $summary" + if (r.has("raf")) " (animations ${if (r.optBoolean("raf")) "actives" else "suspendues"})" else "")
-        // Déroulé détaillé (le journal est affiché du plus récent au plus ancien).
-        r.optJSONArray("trace")?.let { t ->
+        // Journal court : une ligne par passage ; « Rien à ouvrir » des passages auto n'est pas noté (le plus
+        // fréquent). Le déroulé n'est gardé que pour un passage anormal (diagnostic compris).
+        val n0 = r.optInt("opened")
+        val cards0 = r.optJSONArray("cards")?.length() ?: 0
+        val problem = !r.optBoolean("ok") || r.optBoolean("partial") || r.optBoolean("reloaded") || !r.isNull("blocked") ||
+            r.optInt("noEffect") > 0 || (n0 > 0 && cards0 < n0 * 5)
+        val diag = source == "diagnostic" || r.optString("mode") == "diagnose"
+        if (problem || diag || n0 > 0 || source != "auto") prefs.addLog("[$source] $summary")
+        if (problem || diag) r.optJSONArray("trace")?.let { t ->
             val lines = (0 until t.length()).map { "    · " + t.optString(it) }
             if (lines.isNotEmpty()) prefs.addLog("[$source] déroulé :\n" + lines.joinToString("\n"))
         }

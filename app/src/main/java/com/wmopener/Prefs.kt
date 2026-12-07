@@ -50,6 +50,11 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("n_result", true)
         set(v) = sp.edit().putBoolean("n_result", v).apply()
 
+    /** Thème de l'interface : Noir (par défaut), Beige, ou comme le téléphone. */
+    var theme: String
+        get() = sp.getString("theme", THEME_NOIR)!!
+        set(v) = sp.edit().putString("theme", v).apply()
+
     /** Alerte (notification sonore) quand un paquet contient une carte UR ou L. */
     var alertRare: Boolean
         get() = sp.getBoolean("alert_rare", true)
@@ -115,6 +120,9 @@ class Prefs(context: Context) {
     }
 
     companion object {
+        const val THEME_NOIR = "noir"
+        const val THEME_BEIGE = "beige"
+        const val THEME_SYSTEM = "systeme"
         const val DEFAULT_URL = "https://www.wiki-masters.com/pulls"
         val SITE_HOSTS = setOf("wiki-masters.com", "www.wiki-masters.com")
         /** Hôtes autorisés à s'afficher dans l'appli (Turnstile = captcha de connexion). */

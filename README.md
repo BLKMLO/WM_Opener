@@ -25,8 +25,9 @@ Application Android qui ouvre automatiquement vos paquets de cartes sur wiki-mas
   Le script clique « ouvrir », puis « révéler / continuer… », et recommence jusqu'au maximum réglé.
 - Une notification permanente reste affichée tant que le mode automatique est actif. Pendant chaque ouverture, elle cède
   la place à une notification de progression non effaçable.
-- L'**Historique** garde chaque passage qui a ouvert au moins un paquet, avec les cartes repérées. Un appui long supprime
-  une entrée ; « Tout effacer » vide l'historique.
+- L'**Historique** garde chaque passage qui a ouvert au moins un paquet, avec les cartes et leur prix sur le Marché
+  (option). Un appui long supprime une entrée.
+- Tous les réglages (notifications, Marché, thème Noir ou Beige, effacement de l'historique) sont dans l'onglet **Auto**.
 
 ## Sécurité
 - Ne clique jamais un bouton qui évoque un achat, une monnaie premium ou une publicité. Si une expression est invalide,
@@ -38,7 +39,7 @@ Application Android qui ouvre automatiquement vos paquets de cartes sur wiki-mas
 ## Limites
 - Les libellés des boutons de `/pulls` n'ont pas pu être vérifiés (page réservée aux comptes connectés).
 - La détection des cartes est approximative : elle repose sur la structure HTML observée sur la page d'accueil.
-- Android impose 15 min minimum entre deux passages et peut les retarder en économie d'énergie.
+- Android peut retarder les passages en économie d'énergie.
 - Les règles du site (§3) interdisent l'automatisation : le compte peut être sanctionné.
 
 ## Développement

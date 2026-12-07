@@ -87,8 +87,8 @@
                 android:id="@+id/autoSwitch"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:thumbTint="@color/fg"
-                android:trackTint="@color/accent" />
+                android:thumbTint="@color/switch_thumb" android:trackTint="@color/switch_track"
+                />
         </LinearLayout>
         <View style="@style/Divider" />
         <LinearLayout style="@style/Row">
@@ -144,7 +144,7 @@
                 <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Permanente" android:textColor="@color/fg" android:textSize="15sp" />
                 <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Rappelle que le mode auto est actif." android:textColor="@color/faint" android:textSize="12sp" />
             </LinearLayout>
-            <Switch android:id="@+id/swNotifStatus" android:layout_width="wrap_content" android:layout_height="wrap_content" android:thumbTint="@color/fg" />
+            <Switch android:id="@+id/swNotifStatus" android:layout_width="wrap_content" android:layout_height="wrap_content" android:thumbTint="@color/switch_thumb" android:trackTint="@color/switch_track" />
         </LinearLayout>
         <View style="@style/Divider" />
         <LinearLayout android:id="@+id/rowNotifRun" style="@style/Row">
@@ -152,7 +152,7 @@
                 <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Pendant l'ouverture" android:textColor="@color/fg" android:textSize="15sp" />
                 <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Coupée : Android peut interrompre un passage plus facilement." android:textColor="@color/faint" android:textSize="12sp" />
             </LinearLayout>
-            <Switch android:id="@+id/swNotifRun" android:layout_width="wrap_content" android:layout_height="wrap_content" android:thumbTint="@color/fg" />
+            <Switch android:id="@+id/swNotifRun" android:layout_width="wrap_content" android:layout_height="wrap_content" android:thumbTint="@color/switch_thumb" android:trackTint="@color/switch_track" />
         </LinearLayout>
         <View style="@style/Divider" />
         <LinearLayout android:id="@+id/rowNotifResult" style="@style/Row">
@@ -160,7 +160,7 @@
                 <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Résultats" android:textColor="@color/fg" android:textSize="15sp" />
                 <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Paquets ouverts, session expirée." android:textColor="@color/faint" android:textSize="12sp" />
             </LinearLayout>
-            <Switch android:id="@+id/swNotifResult" android:layout_width="wrap_content" android:layout_height="wrap_content" android:thumbTint="@color/fg" />
+            <Switch android:id="@+id/swNotifResult" android:layout_width="wrap_content" android:layout_height="wrap_content" android:thumbTint="@color/switch_thumb" android:trackTint="@color/switch_track" />
         </LinearLayout>
         <View style="@style/Divider" />
         <LinearLayout android:id="@+id/rowAlertRare" style="@style/Row">
@@ -168,7 +168,7 @@
                 <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Alerte carte UR ou L" android:textColor="@color/fg" android:textSize="15sp" />
                 <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Notification sonore quand un paquet contient une Ultra Rare ou une Légendaire." android:textColor="@color/faint" android:textSize="12sp" />
             </LinearLayout>
-            <Switch android:id="@+id/swAlertRare" android:layout_width="wrap_content" android:layout_height="wrap_content" android:thumbTint="@color/fg" />
+            <Switch android:id="@+id/swAlertRare" android:layout_width="wrap_content" android:layout_height="wrap_content" android:thumbTint="@color/switch_thumb" android:trackTint="@color/switch_track" />
         </LinearLayout>
     </LinearLayout>
 
@@ -179,7 +179,7 @@
                 <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Valeur sur le Marché" android:textColor="@color/fg" android:textSize="15sp" />
                 <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Prix de chaque carte dans l'historique (lecture seule)." android:textColor="@color/faint" android:textSize="12sp" />
             </LinearLayout>
-            <Switch android:id="@+id/marketSwitch" android:layout_width="wrap_content" android:layout_height="wrap_content" android:thumbTint="@color/fg" />
+            <Switch android:id="@+id/marketSwitch" android:layout_width="wrap_content" android:layout_height="wrap_content" android:thumbTint="@color/switch_thumb" android:trackTint="@color/switch_track" />
         </LinearLayout>
         <View style="@style/Divider" />
         <LinearLayout android:id="@+id/marketText" style="@style/Row">
@@ -207,6 +207,14 @@
         <LinearLayout android:id="@+id/btnClear" style="@style/Row">
             <TextView style="@style/RowTitle" android:text="Effacer l'historique" android:textColor="@color/danger" />
             <TextView android:id="@+id/clearInfo" style="@style/RowValue" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <TextView style="@style/Label" android:text="Apparence" />
+    <LinearLayout style="@style/Panel">
+        <LinearLayout android:id="@+id/rowTheme" style="@style/Row">
+            <TextView style="@style/RowTitle" android:text="Thème" />
+            <TextView android:id="@+id/themeValue" style="@style/RowValue" />
         </LinearLayout>
     </LinearLayout>
 

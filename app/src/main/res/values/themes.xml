@@ -1,6 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.WM" parent="@android:style/Theme.Material.NoActionBar">
+    <!-- Bases claires (Beige) ; values-night/themes.xml donne les bases sombres (Noir). -->
+    <style name="Theme.WM.Base" parent="@android:style/Theme.Material.Light.NoActionBar" />
+    <style name="Dialog.WM.Base" parent="@android:style/Theme.Material.Light.Dialog.Alert" />
+
+    <style name="Theme.WM" parent="Theme.WM.Base">
         <item name="android:windowBackground">@color/bg</item>
         <item name="android:statusBarColor">@color/bg</item>
         <item name="android:navigationBarColor">@color/surface</item>
@@ -12,7 +16,7 @@
         <item name="android:alertDialogTheme">@style/Dialog.WM</item>
     </style>
 
-    <style name="Dialog.WM" parent="@android:style/Theme.Material.Dialog.Alert">
+    <style name="Dialog.WM" parent="Dialog.WM.Base">
         <item name="android:windowBackground">@drawable/bg_dialog</item>
         <item name="android:colorAccent">@color/accent</item>
         <item name="android:textColorPrimary">@color/fg</item>

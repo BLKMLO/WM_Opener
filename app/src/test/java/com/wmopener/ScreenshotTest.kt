@@ -30,6 +30,7 @@ class ScreenshotTest {
         History.clear(ctx)
         Market.clear(ctx)
         Prefs(ctx).marketPrices = false
+        Prefs(ctx).theme = Prefs.THEME_NOIR
         val now = System.currentTimeMillis()
         History.add(ctx, Entry(now - 26 * 3600_000L, "auto", 1, listOf(Card("C", "Origami"), Card("PC", "Hibou"), Card("R", "Colisée"))))
         History.add(ctx, Entry(now - 3 * 3600_000L, "auto", 2, listOf(
@@ -61,6 +62,8 @@ class ScreenshotTest {
     }
 
     @Test fun auto() = shot(MainActivity.TAB_AUTO, "auto")
+    @Test fun autoBeige() { Prefs(ctx).theme = Prefs.THEME_BEIGE; shot(MainActivity.TAB_AUTO, "auto_beige") }
+    @Test fun historyBeige() { Prefs(ctx).theme = Prefs.THEME_BEIGE; shot(MainActivity.TAB_HISTORY, "historique_beige") }
     @Test fun history() = shot(MainActivity.TAB_HISTORY, "historique")
 
     /** Bas de l'onglet Auto : notifications (dont l'alerte UR/L), Marché, Historique. */
@@ -95,9 +98,6 @@ class ScreenshotTest {
         val box = android.widget.LinearLayout(ctx).apply { orientation = android.widget.LinearLayout.VERTICAL; setBackgroundColor(0xFF303030.toInt()); setPadding(24, 24, 24, 24) }
         val b = android.app.Notification.Builder.recoverBuilder(ctx, status)
         box.addView(b.createContentView().apply(ctx, box))
-        // Fond clair : la carte garde ses couleurs quel que soit le thème du volet.
-        box.addView(android.widget.FrameLayout(ctx).apply { setBackgroundColor(0xFFF2F2F2.toInt()); setPadding(24, 24, 24, 24)
-            addView(status.contentView.apply(ctx, this)) })
         box.addView(android.view.View(ctx), android.widget.LinearLayout.LayoutParams(1, 40))
         box.addView(android.app.Notification.Builder.recoverBuilder(ctx, Notifs.market(ctx, 12, 40, false)).createContentView().apply(ctx, box))
         val w = 1080

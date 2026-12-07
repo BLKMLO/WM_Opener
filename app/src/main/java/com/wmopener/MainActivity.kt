@@ -6,9 +6,10 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.content.res.ColorStateList
+import android.content.res.Configuration
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
@@ -98,6 +99,25 @@ class MainActivity : Activity() {
     private val workObserver = Observer<List<WorkInfo>> { onWorkChanged() }
 
     // ───────────────────────────── Cycle de vie ─────────────────────────────
+
+    /** Thème choisi (Noir / Beige / comme le téléphone) : Noir = ressources « night », Beige = ressources de jour. */
+    override fun attachBaseContext(base: Context) {
+        val mode = Prefs(base).theme
+        if (mode == Prefs.THEME_SYSTEM) { super.attachBaseContext(base); return }
+        val cfg = Configuration(base.resources.configuration)
+        cfg.uiMode = (cfg.uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or
+            (if (mode == Prefs.THEME_BEIGE) Configuration.UI_MODE_NIGHT_NO else Configuration.UI_MODE_NIGHT_YES)
+        super.attachBaseContext(base.createConfigurationContext(cfg))
+    }
+
+    /** « Comme le téléphone » : l'appli suit le passage du téléphone en mode sombre ou clair. */
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        val night = (newConfig.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+        if (prefs.theme == Prefs.THEME_SYSTEM && night != isNight()) recreate()
+    }
+
+    private fun isNight() = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -189,8 +209,9 @@ class MainActivity : Activity() {
     private fun applyInsets() {
         WindowCompat.setDecorFitsSystemWindows(window, false)
         WindowCompat.getInsetsController(window, window.decorView).apply {
-            isAppearanceLightStatusBars = false
-            isAppearanceLightNavigationBars = false
+            // Thème Beige : icônes sombres dans les barres du système.
+            isAppearanceLightStatusBars = !isNight()
+            isAppearanceLightNavigationBars = !isNight()
         }
         val root = findViewById<View>(R.id.root)
         val tabs = findViewById<View>(R.id.tabs)
@@ -344,10 +365,6 @@ class MainActivity : Activity() {
 
     private fun setupAuto() {
         val sw = findViewById<Switch>(R.id.autoSwitch)
-        sw.trackTintList = ColorStateList(
-            arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
-            intArrayOf(getColor(R.color.accent), getColor(R.color.line))
-        )
         sw.setOnCheckedChangeListener { _, on ->
             if (on == prefs.autoEnabled) return@setOnCheckedChangeListener
             prefs.autoEnabled = on
@@ -392,12 +409,6 @@ class MainActivity : Activity() {
             } else startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
         }
         findViewById<View>(R.id.permBattery).setOnClickListener { requestBattery() }
-
-        // Notifications : trois interrupteurs indépendants.
-        val track = ColorStateList(
-            arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
-            intArrayOf(getColor(R.color.accent), getColor(R.color.line))
-        )
         listOf(
             Triple(R.id.swNotifStatus, R.id.rowNotifStatus, "status"),
             Triple(R.id.swNotifRun, R.id.rowNotifRun, "run"),
@@ -405,7 +416,6 @@ class MainActivity : Activity() {
             Triple(R.id.swAlertRare, R.id.rowAlertRare, "rare"),
         ).forEach { (swId, rowId, key) ->
             val s = findViewById<Switch>(swId)
-            s.trackTintList = track
             s.isChecked = when (key) { "status" -> prefs.notifStatus; "run" -> prefs.notifRun; "rare" -> prefs.alertRare; else -> prefs.notifResult }
             s.setOnCheckedChangeListener { _, on ->
                 when (key) { "status" -> prefs.notifStatus = on; "run" -> prefs.notifRun = on; "rare" -> prefs.alertRare = on; else -> prefs.notifResult = on }
@@ -415,6 +425,7 @@ class MainActivity : Activity() {
             findViewById<View>(rowId).setOnClickListener { s.toggle() }
         }
 
+        findViewById<View>(R.id.rowTheme).setOnClickListener { showTheme() }
         findViewById<View>(R.id.rowDetect).setOnClickListener { showDetection() }
         findViewById<View>(R.id.rowMax).setOnClickListener { showMax() }
         findViewById<View>(R.id.rowLog).setOnClickListener { showLog() }
@@ -487,6 +498,7 @@ class MainActivity : Activity() {
         permState(R.id.permNotifState, notifGranted())
         permState(R.id.permBatteryState, pm.isIgnoringBatteryOptimizations(packageName))
         findViewById<TextView>(R.id.maxValue).text = prefs.maxPacks.toString()
+        findViewById<TextView>(R.id.themeValue).text = themeLabel(prefs.theme)
 
         refreshCounters()
         refreshHistory()
@@ -664,10 +676,6 @@ class MainActivity : Activity() {
         }
 
         val sw = findViewById<Switch>(R.id.marketSwitch)
-        sw.trackTintList = ColorStateList(
-            arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
-            intArrayOf(getColor(R.color.accent), getColor(R.color.line))
-        )
         sw.isChecked = prefs.marketPrices
         sw.setOnCheckedChangeListener { _, on ->
             if (on == prefs.marketPrices) return@setOnCheckedChangeListener
@@ -726,14 +734,7 @@ class MainActivity : Activity() {
 
     private fun showMarket() {
         val body = buildString {
-            append("Dernier prix de chaque carte, lu sur sa fiche : l'appli ouvre la Collection en arrière-plan, ")
-            append("touche la carte, puis l'onglet « Marché », et lit le prix moyen de la dernière semaine avec des ventes. ")
-            append("Aucun achat, aucune vente, aucune enchère.\n")
-            append("« aucune vente » : jamais vendue (rareté de la carte). « … » : pas encore relevée. « ? » : fiche illisible. ")
-            append("Prix atténué : relevé il y a plus de 24 h.\n\n")
-            append("Relevé après chaque passage qui ouvre des paquets : 60 cartes au plus, les nouvelles d'abord, ")
-            append("puis les « ? » (relues automatiquement jusqu'à ${Market.MAX_TRIES} fois), ")
-            append("puis celles des 3 derniers jours dont le prix a plus de 6 h. Une carte ratée a un 2e essai dans le même relevé.\n\n")
+            append("Prix moyen lu sur la fiche de chaque carte (lecture seule). « … » pas encore relevé, « ? » illisible (relu automatiquement).\n\n")
             if (prefs.marketSummary.isBlank()) append("Aucun relevé pour l'instant.")
             else {
                 append("Dernier relevé (${dayTime(prefs.marketTriedAt)}) : ").append(prefs.marketSummary).append("\n\n")
@@ -803,6 +804,21 @@ class MainActivity : Activity() {
                 }
             }
         }
+    }
+
+    private fun themeLabel(t: String) = when (t) {
+        Prefs.THEME_BEIGE -> "Beige"; Prefs.THEME_SYSTEM -> "Comme le téléphone"; else -> "Noir"
+    }
+
+    private fun showTheme() {
+        val keys = arrayOf(Prefs.THEME_NOIR, Prefs.THEME_BEIGE, Prefs.THEME_SYSTEM)
+        AlertDialog.Builder(this)
+            .setTitle("Thème")
+            .setSingleChoiceItems(keys.map(::themeLabel).toTypedArray(), keys.indexOf(prefs.theme).coerceAtLeast(0)) { di, i ->
+                di.dismiss()
+                if (keys[i] != prefs.theme) { prefs.theme = keys[i]; recreate() }
+            }
+            .setNegativeButton("Annuler", null).show()
     }
 
     private fun showMax() {

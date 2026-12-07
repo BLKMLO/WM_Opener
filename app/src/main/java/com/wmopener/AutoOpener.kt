@@ -162,12 +162,15 @@ object AutoOpener {
      * Relevé du Marché en arrière-plan (lecture seule, assets/market.js). À appeler sur le
      * thread principal, sous le verrou `busy`.
      */
-    suspend fun readMarket(context: Context, force: Boolean = false): JSONObject {
+    suspend fun readMarket(context: Context, force: Boolean = false, onProgress: (done: Int, total: Int, retry: Boolean) -> Unit = { _, _, _ -> }): JSONObject {
         val cards = Market.toCheck(context, force)
         if (cards.isEmpty()) return JSONObject().put("ok", false).put("reason", "nothing")
+        onProgress(0, cards.size, false)
         val h = Headless(context)
         val done = CompletableDeferred<JSONObject>()
-        h.webView.addJavascriptInterface(Bridge({ h.webView }) { done.complete(it) }, "WMBridge")
+        h.webView.addJavascriptInterface(Bridge({ h.webView }, {
+            onProgress(it.optInt("done"), it.optInt("total", cards.size), it.optBoolean("retry"))
+        }) { done.complete(it) }, "WMBridge")
         val script = context.assets.open("market.js").bufferedReader().use { it.readText() }
             .replace("__WM_CFG__", JSONObject()
                 .put("budgetMs", MARKET_BUDGET_MS)

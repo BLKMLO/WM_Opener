@@ -1,3 +1,15 @@
+## WM Opener 1.5.5
+
+- **Notification permanente redessinée** : repliée, elle donne le prochain passage et les paquets du jour. Dépliée : prochain passage, dernier passage (« 13:50 · 2 paquets, 10 cartes »), bilan du jour, raretés obtenues (« 1 L · 1 UR · 2 SR »). Deux boutons : **Ouvrir maintenant** et **Pause**.
+- **Barre de progression du relevé des prix** : dans une notification (« 12 / 40 cartes », puis « 2e essai »), dans l'onglet Auto (section Marché) et en haut de l'Historique. Les prix s'affichent au fur et à mesure de la lecture.
+- Corrections :
+  - Un passage auto qui tombait pendant un relevé des prix était abandonné, et les passages rapprochés (10 min) pouvaient s'arrêter jusqu'à 1 h. Il est maintenant reporté de quelques minutes.
+  - « Ouvrir maintenant » ne faisait rien pendant un relevé des prix. Le passage est maintenant lancé juste après.
+  - Après « Ouvrir ici », un garde-fou pouvait libérer 4 min plus tard le verrou d'un passage en arrière-plan, et deux ouvertures pouvaient alors tourner en même temps.
+  - « Actualiser » pendant un relevé n'affichait rien. Un message le signale maintenant.
+
+---
+
 ## WM Opener 1.5.4
 
 - **Moins de « ? » dans les prix** : quand la recherche de la Collection mettait plus d'1,2 s à répondre, la carte était déclarée introuvable. L'appli attend maintenant jusqu'à 8 s que la liste se mette à jour, fait défiler si besoin, et accepte un titre au nom légèrement différent (ponctuation, compteur). Le contenu de l'onglet « Marché » a aussi 8 s de plus pour charger.

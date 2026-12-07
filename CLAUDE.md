@@ -212,6 +212,18 @@ Préférences : ne jamais inventer de chiffre, signaler les données manquantes,
   sonore, `Notifs.rare` appelé dans `AutoOpener.record`. Réglages regroupés dans l'onglet Auto (sections Marché et
   Historique) ; l'onglet Historique ne garde que le titre et la liste. Test `MarketTest`, capture `auto_reglages.png`.
 
+- 1.5.5 (versionCode 19) : notification permanente en InboxStyle (Prochain / Dernier / Aujourd'hui / Raretés ≥ R, libellés
+  en gras), boutons via `NotifActions` (BroadcastReceiver non exporté : RUN → runOnce, PAUSE → auto coupé).
+  `Prefs.nextRunAt` : noté par `enqueueChain`/`schedule`, et par MainActivity d'après WorkInfo.nextScheduleTimeMillis ;
+  `Notifs.nextRun()` retombe sur dernier passage + intervalle. Relevé des prix : `market.js` envoie
+  `progress({done,total,retry})` après chaque carte (et au 2e essai) ; le worker passe au premier plan (ID_MARKET = 5,
+  canal run, `Notifs.market`) et publie `setProgressAsync` (P_DONE/P_TOTAL/P_RETRY), lu par `marketObserver`
+  (barres `marketProgress` dans Auto et `historyMarket` en haut de l'Historique, historique rechargé à chaque carte).
+  Passe de bugs : passage reporté (Result.retry, 5 essais) si le verrou `busy` est pris (avant : abandon + chaîne
+  cassée jusqu'à la garde d'1 h) ; « Ouvrir maintenant » enfile le passage même pendant un relevé ; garde-fou de 4 min
+  de `runVisible` annulable (`releaseBusy`) ; showStatus après enqueueChain. Rendu des notifications : test
+  `ScreenshotTest.notifications` → app/build/notifications.png (modèles Robolectric, couleurs approximatives).
+
 ## À faire / pistes
 - Ajuster `market.js` d'après le compte rendu « Valeur sur le Marché › détails » envoyé par l'utilisatrice.
 - Ajuster les regex par défaut quand l'utilisatrice enverra la sortie du Diagnostic ou d'« Ouvrir ici »

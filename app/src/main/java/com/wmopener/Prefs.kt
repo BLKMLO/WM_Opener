@@ -82,6 +82,11 @@ class Prefs(context: Context) {
         get() = sp.getLong("market_fails_at", 0L)
         set(v) = sp.edit().putLong("market_fails_at", v).apply()
 
+    /** Prochain passage programmé (chaîne de passages rapprochés), ou noté par l'appli d'après WorkManager. */
+    var nextRunAt: Long
+        get() = sp.getLong("next_run", 0L)
+        set(v) = sp.edit().putLong("next_run", v).apply()
+
     var lastRunAt: Long
         get() = sp.getLong("last_run", 0L)
         set(v) = sp.edit().putLong("last_run", v).apply()

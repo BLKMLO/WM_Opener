@@ -80,10 +80,20 @@ class MainActivity : Activity() {
     private lateinit var chainInfo: LiveData<List<WorkInfo>>
     private lateinit var marketInfo: LiveData<List<WorkInfo>>
     private var marketRunning = false
+    /** Progression du relevé en cours : cartes lues / à lire (-1 = pas encore commencé), 2e essai. */
+    private var marketDone = -1
+    private var marketTotal = -1
+    private var marketRetry = false
     private val marketObserver = Observer<List<WorkInfo>> { l ->
         val was = marketRunning
         marketRunning = l.orEmpty().any { it.state == WorkInfo.State.RUNNING || it.state == WorkInfo.State.ENQUEUED }
-        if (was && !marketRunning) loadHistory() else refreshAll()
+        val p = l.orEmpty().firstOrNull { it.state == WorkInfo.State.RUNNING }?.progress
+        val oldDone = marketDone
+        marketDone = p?.getInt(OpenerWorker.P_DONE, -1) ?: -1
+        marketTotal = p?.getInt(OpenerWorker.P_TOTAL, -1) ?: -1
+        marketRetry = p?.getBoolean(OpenerWorker.P_RETRY, false) ?: false
+        // Fin du relevé, ou carte de plus lue : les prix déjà enregistrés s'affichent au fur et à mesure.
+        if ((was && !marketRunning) || (marketDone > oldDone && marketDone > 0)) loadHistory() else refreshAll()
     }
     private val workObserver = Observer<List<WorkInfo>> { onWorkChanged() }
 
@@ -225,9 +235,11 @@ class MainActivity : Activity() {
     /** Lance le script dans la WebView visible : "diagnose" (lecture seule) ou "open" (test visible). */
     private fun runVisible(mode: String) {
         if (mode == "open") {
-            if (running || !AutoOpener.busy.compareAndSet(false, true)) { toast("Une ouverture est déjà en cours"); return }
-            // Garde-fou : libère le verrou si la page ne répond jamais.
-            web.postDelayed({ AutoOpener.busy.set(false) }, 4 * 60 * 1000L)
+            if (running || !AutoOpener.busy.compareAndSet(false, true)) { toast("Une ouverture ou un relevé des prix est déjà en cours"); return }
+            // Garde-fou : libère le verrou si la page ne répond jamais. Annulé dès le bilan reçu
+            // (avant 1.5.5, il pouvait libérer 4 min plus tard le verrou d'un passage en arrière-plan).
+            web.removeCallbacks(releaseBusy)
+            web.postDelayed(releaseBusy, 4 * 60 * 1000L)
         }
         showTab(TAB_GAME)
         toast(if (mode == "open") "Ouverture sous vos yeux…" else "Lecture de la page…")
@@ -241,11 +253,13 @@ class MainActivity : Activity() {
         }
     }
 
+    private val releaseBusy = Runnable { AutoOpener.busy.set(false) }
+
     private fun diagnose() = runVisible("diagnose")
 
     private fun onVisibleReport(r: JSONObject) {
         val isOpen = r.optString("mode") != "diagnose" && (r.has("opened") || r.has("trace"))
-        if (isOpen) AutoOpener.busy.set(false)
+        if (isOpen) { web.removeCallbacks(releaseBusy); AutoOpener.busy.set(false) }
         AutoOpener.record(this, r, if (isOpen) "manuel" else "diagnostic")
         if (isOpen) loadHistory()
 
@@ -363,9 +377,10 @@ class MainActivity : Activity() {
         }
 
         findViewById<View>(R.id.btnOpen).setOnClickListener {
-            if (running || AutoOpener.busy.get()) return@setOnClickListener
+            if (running) return@setOnClickListener
+            // Pendant un relevé des prix, le passage attend la fin du relevé (le worker réessaie).
             OpenerWorker.runOnce(this)
-            toast("Passage lancé")
+            toast(if (AutoOpener.busy.get() || marketRunning) "Passage lancé après le relevé des prix" else "Passage lancé")
         }
         findViewById<View>(R.id.btnDiagnose).setOnClickListener { diagnose() }
 
@@ -414,6 +429,11 @@ class MainActivity : Activity() {
         running = all.any { it.state == WorkInfo.State.RUNNING }
         nextRunAt = (if (prefs.intervalMinutes < 15) chainInfo.value.orEmpty() else periodicInfo.value.orEmpty())
             .firstOrNull { it.state == WorkInfo.State.ENQUEUED }?.nextScheduleTimeMillis ?: 0L
+        // Heure exacte de WorkManager, reprise par la notification permanente.
+        if (nextRunAt > System.currentTimeMillis() && nextRunAt != prefs.nextRunAt) {
+            prefs.nextRunAt = nextRunAt
+            if (prefs.autoEnabled && !running) Notifs.showStatus(this)
+        }
         if (wasRunning && !running) {
             loadHistory()
             // La page du jeu n'a pas vu le passage en arrière-plan : on la recharge pour que
@@ -669,10 +689,27 @@ class MainActivity : Activity() {
     private fun refreshHistory() {
         prices = if (prefs.marketPrices) Market.all(this) else null
         findViewById<TextView>(R.id.marketInfo).text = when {
+            marketRunning && marketTotal > 0 -> "${if (marketRetry) "2e essai " else ""}$marketDone / $marketTotal ›"
             marketRunning -> "en cours… ›"
             prefs.marketAt > 0 -> "${dayTime(prefs.marketAt)} ›"
             prefs.marketSummary.isNotBlank() -> "pas encore de prix ›"
             else -> "aucun ›"
+        }
+        // Barres de progression du relevé (onglet Auto et haut de l'historique).
+        val showBar = prefs.marketPrices && marketRunning
+        val known = marketTotal > 0 && marketDone >= 0
+        listOf(R.id.marketProgress, R.id.historyMarketBar).forEach { id ->
+            findViewById<ProgressBar>(id).apply {
+                isIndeterminate = !known
+                if (known) { max = marketTotal; progress = marketDone.coerceAtMost(marketTotal) }
+            }
+        }
+        findViewById<View>(R.id.marketProgress).visibility = if (showBar) View.VISIBLE else View.GONE
+        findViewById<View>(R.id.historyMarket).visibility = if (showBar) View.VISIBLE else View.GONE
+        findViewById<TextView>(R.id.historyMarketText).text = when {
+            !known -> "Relevé des prix : en attente…"
+            marketRetry -> "Relevé des prix · 2e essai : $marketDone / $marketTotal"
+            else -> "Relevé des prix : $marketDone / $marketTotal carte${if (marketTotal > 1) "s" else ""}"
         }
         adapter.notifyDataSetChanged()
         val empty = history.isEmpty()
@@ -710,7 +747,7 @@ class MainActivity : Activity() {
             .setTitle("Valeur sur le Marché")
             .setMessage(body)
             .setPositiveButton("Actualiser") { _, _ ->
-                if (marketRunning) return@setPositiveButton
+                if (marketRunning) { toast("Relevé déjà en cours"); return@setPositiveButton }
                 OpenerWorker.readMarket(this, androidx.work.ExistingWorkPolicy.KEEP, force = true)
                 toast("Relevé des prix lancé")
             }

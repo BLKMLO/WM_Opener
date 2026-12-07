@@ -84,4 +84,36 @@ class ScreenshotTest {
         Prefs(ctx).apply { marketPrices = true; marketAt = now; marketTriedAt = now; marketSummary = "Prix : 6 cartes cherchées, 6 prix lus, 0 sans vente." }
         shot(MainActivity.TAB_HISTORY, "historique_marche")
     }
+
+    /** Rendu approximatif (modèles Android de Robolectric) de la notification permanente dépliée et du relevé. */
+    @Test fun notifications() {
+        org.robolectric.Shadows.shadowOf(ctx as android.app.Application).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+        Prefs(ctx).apply { notifStatus = true; intervalMinutes = 10; nextRunAt = System.currentTimeMillis() + 7 * 60_000L; lastRunSummary = "2 paquets ouverts, 10 cartes détectées." }
+        Notifs.showStatus(ctx)
+        val nm = ctx.getSystemService(android.app.NotificationManager::class.java)
+        val status = org.robolectric.Shadows.shadowOf(nm).getNotification(Notifs.ID_STATUS)
+        val box = android.widget.LinearLayout(ctx).apply { orientation = android.widget.LinearLayout.VERTICAL; setBackgroundColor(0xFF303030.toInt()); setPadding(24, 24, 24, 24) }
+        val b = android.app.Notification.Builder.recoverBuilder(ctx, status)
+        box.addView(b.createBigContentView().apply(ctx, box))
+        box.addView(android.view.View(ctx), android.widget.LinearLayout.LayoutParams(1, 40))
+        box.addView(android.app.Notification.Builder.recoverBuilder(ctx, Notifs.market(ctx, 12, 40, false)).createContentView().apply(ctx, box))
+        val w = 1080
+        box.measure(android.view.View.MeasureSpec.makeMeasureSpec(w, android.view.View.MeasureSpec.EXACTLY), android.view.View.MeasureSpec.makeMeasureSpec(0, android.view.View.MeasureSpec.UNSPECIFIED))
+        box.layout(0, 0, w, box.measuredHeight)
+        val bmp = android.graphics.Bitmap.createBitmap(w, box.measuredHeight, android.graphics.Bitmap.Config.ARGB_8888)
+        box.draw(android.graphics.Canvas(bmp))
+        java.io.File("build/notifications.png").outputStream().use { bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    /** Barre de progression du relevé (forcée visible pour le rendu). */
+    @Test fun marketProgress() {
+        Prefs(ctx).marketPrices = true
+        val a = Robolectric.buildActivity(MainActivity::class.java,
+            android.content.Intent(ctx, MainActivity::class.java).putExtra(MainActivity.EXTRA_TAB, MainActivity.TAB_HISTORY)).setup().get()
+        a.findViewById<android.view.View>(R.id.historyMarket).visibility = android.view.View.VISIBLE
+        a.findViewById<android.widget.TextView>(R.id.historyMarketText).text = "Relevé des prix : 12 / 40 cartes"
+        a.findViewById<android.widget.ProgressBar>(R.id.historyMarketBar).apply { isIndeterminate = false; max = 40; progress = 12 }
+        org.robolectric.shadows.ShadowLooper.idleMainLooper()
+        a.window.decorView.captureRoboImage("build/market_progress.png")
+    }
 }

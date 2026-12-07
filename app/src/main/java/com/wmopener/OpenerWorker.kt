@@ -24,7 +24,12 @@ class OpenerWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx
         ForegroundInfo(Notifs.ID_RUN, Notifs.running(applicationContext, opened), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
     else ForegroundInfo(Notifs.ID_RUN, Notifs.running(applicationContext, opened))
 
-    override suspend fun getForegroundInfo(): ForegroundInfo = fg(0)
+    private fun marketFg(done: Int, total: Int) = if (Build.VERSION.SDK_INT >= 29)
+        ForegroundInfo(Notifs.ID_MARKET, Notifs.market(applicationContext, done, total, false), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+    else ForegroundInfo(Notifs.ID_MARKET, Notifs.market(applicationContext, done, total, false))
+
+    override suspend fun getForegroundInfo(): ForegroundInfo =
+        if (inputData.getBoolean(KEY_MARKET, false)) marketFg(0, 0) else fg(0)
 
     override suspend fun doWork(): Result {
         val ctx = applicationContext
@@ -38,15 +43,35 @@ class OpenerWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx
             // Relevé du Marché : après une ouverture en cours, on réessaie plus tard.
             if (!AutoOpener.busy.compareAndSet(false, true)) return if (runAttemptCount < 5) Result.retry() else Result.success()
             try {
-                val r = withContext(Dispatchers.Main) { AutoOpener.readMarket(ctx, inputData.getBoolean(KEY_FORCE, false)) }
+                // Barre de progression : notification du service de premier plan (ou simple
+                // notification si Android le refuse), et progression lue par l'appli (WorkInfo).
+                val nm = androidx.core.app.NotificationManagerCompat.from(ctx)
+                if (prefs.notifRun && !(try { setForeground(marketFg(0, 0)); true } catch (_: Exception) { false }))
+                    runCatching { nm.notify(Notifs.ID_MARKET, Notifs.market(ctx, 0, 0, false)) }
+                val r = withContext(Dispatchers.Main) {
+                    AutoOpener.readMarket(ctx, inputData.getBoolean(KEY_FORCE, false)) { done, total, retry ->
+                        setProgressAsync(workDataOf(P_DONE to done, P_TOTAL to total, P_RETRY to retry))
+                        if (prefs.notifRun) runCatching { nm.notify(Notifs.ID_MARKET, Notifs.market(ctx, done, total, retry)) }
+                    }
+                }
                 AutoOpener.recordMarket(ctx, r)
-            } finally { AutoOpener.busy.set(false) }
+            } finally {
+                AutoOpener.busy.set(false)
+                Notifs.cancelMarket(ctx)
+            }
             return Result.success()
         }
         val chained = inputData.getBoolean(KEY_CHAIN, false)
         var openedNow = 0
         if (!AutoOpener.busy.compareAndSet(false, true)) {
-            prefs.addLog("[auto] Ignoré : une ouverture est déjà en cours.")
+            // Relevé des prix ou ouverture visible en cours : on réessaie un peu plus tard (avant 1.5.5,
+            // le passage était abandonné, et la chaîne des passages rapprochés s'arrêtait jusqu'à la garde d'1 h).
+            if (runAttemptCount < 5) {
+                prefs.addLog("[auto] Reporté : une autre tâche de l'appli est en cours.")
+                return Result.retry()
+            }
+            prefs.addLog("[auto] Abandonné : une autre tâche de l'appli est toujours en cours.")
+            if (chained && prefs.autoEnabled && prefs.intervalMinutes < 15) enqueueChain(ctx, ExistingWorkPolicy.APPEND_OR_REPLACE)
             return Result.success()
         }
         try {
@@ -79,12 +104,13 @@ class OpenerWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx
             }
         } finally {
             AutoOpener.busy.set(false)
-            Notifs.showStatus(ctx)
             // Prix des nouvelles cartes : relevé après chaque passage qui a ouvert des paquets.
             if (openedNow > 0 && prefs.marketPrices)
                 readMarket(ctx, ExistingWorkPolicy.KEEP)
             // Passage suivant de la chaîne, placé derrière celui-ci.
             if (chained && prefs.autoEnabled && prefs.intervalMinutes < 15) enqueueChain(ctx, ExistingWorkPolicy.APPEND_OR_REPLACE)
+            // Après la programmation du passage suivant : la notification affiche sa bonne heure.
+            Notifs.showStatus(ctx)
         }
         return Result.success()
     }
@@ -98,6 +124,10 @@ class OpenerWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx
         private const val MARKET = "wm_market"
         private const val KEY_MARKET = "market"
         private const val KEY_FORCE = "force"
+        /** Progression du relevé des prix (WorkInfo.progress). */
+        const val P_DONE = "done"
+        const val P_TOTAL = "total"
+        const val P_RETRY = "retry"
 
         private val constraints = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
 
@@ -105,7 +135,9 @@ class OpenerWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx
             val prefs = Prefs(context)
             val wm = WorkManager.getInstance(context)
             if (!prefs.autoEnabled) {
-                wm.cancelUniqueWork(PERIODIC); wm.cancelUniqueWork(CHAIN); Notifs.cancelStatus(context); return
+                wm.cancelUniqueWork(PERIODIC); wm.cancelUniqueWork(CHAIN); Notifs.cancelStatus(context)
+                prefs.nextRunAt = 0L
+                return
             }
             val chainMode = prefs.intervalMinutes < 15
             val req = if (chainMode) {
@@ -116,6 +148,7 @@ class OpenerWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx
                     .setInputData(workDataOf(KEY_WATCHDOG to true)).build()
             } else {
                 wm.cancelUniqueWork(CHAIN)
+                if (replace || prefs.nextRunAt < System.currentTimeMillis()) prefs.nextRunAt = System.currentTimeMillis() + prefs.intervalMinutes * 60_000L
                 PeriodicWorkRequestBuilder<OpenerWorker>(prefs.intervalMinutes, TimeUnit.MINUTES)
                     .setConstraints(constraints).build()
             }
@@ -136,7 +169,11 @@ class OpenerWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx
         }
 
         fun enqueueChain(context: Context, policy: ExistingWorkPolicy) {
-            val delay = Prefs(context).intervalMinutes
+            val prefs = Prefs(context)
+            val delay = prefs.intervalMinutes
+            // KEEP garde le passage déjà programmé : son heure ne change pas.
+            if (policy != ExistingWorkPolicy.KEEP || prefs.nextRunAt < System.currentTimeMillis())
+                prefs.nextRunAt = System.currentTimeMillis() + delay * 60_000L
             WorkManager.getInstance(context).enqueueUniqueWork(
                 CHAIN, policy,
                 OneTimeWorkRequestBuilder<OpenerWorker>()

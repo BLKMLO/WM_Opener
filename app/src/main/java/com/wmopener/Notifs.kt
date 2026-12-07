@@ -25,6 +25,7 @@ object Notifs {
     const val ID_RUN = 2
     private const val ID_RESULT = 3
     private const val ID_RARE = 4
+    const val ID_MARKET = 5
 
     private const val ACCENT = 0xFF34D399.toInt()
 
@@ -52,18 +53,72 @@ object Notifs {
 
     private fun hhmm(t: Long) = SimpleDateFormat("HH:mm", Locale.FRANCE).format(Date(t))
 
-    /** Notification permanente : affichée tant que le mode automatique est actif. */
+    private fun every(min: Long) = when {
+        min % 60 == 0L -> "${min / 60} h"
+        else -> "$min min"
+    }
+
+    /** Prochain passage estimé (null si inconnu) : noté à la programmation, sinon dernier passage + intervalle. */
+    fun nextRun(prefs: Prefs, now: Long = System.currentTimeMillis()): Long? = when {
+        prefs.nextRunAt > now -> prefs.nextRunAt
+        prefs.lastRunAt > 0 && prefs.lastRunAt + prefs.intervalMinutes * 60_000L > now -> prefs.lastRunAt + prefs.intervalMinutes * 60_000L
+        else -> null
+    }
+
+    private fun bold(label: String, rest: String): CharSequence = android.text.SpannableStringBuilder().apply {
+        append(label, android.text.style.StyleSpan(android.graphics.Typeface.BOLD), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        append("  ").append(rest)
+    }
+
+    /** Bouton d'action de la notification permanente (« Ouvrir maintenant », « Pause »). */
+    private fun action(ctx: Context, act: String, title: String) = NotificationCompat.Action.Builder(
+        0, title,
+        PendingIntent.getBroadcast(ctx, act.hashCode(),
+            Intent(ctx, NotifActions::class.java).setAction(act),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+    ).build()
+
+    /**
+     * Notification permanente, tant que le mode automatique est actif. Repliée : prochain passage et
+     * paquets du jour. Dépliée : dernier passage, prochain passage, bilan du jour par rareté. Boutons
+     * « Ouvrir maintenant » et « Pause ».
+     */
     fun showStatus(ctx: Context) {
         val prefs = Prefs(ctx)
         if (!prefs.autoEnabled || !prefs.notifStatus) { cancelStatus(ctx); return }
         if (!canPost(ctx)) return
         channels(ctx)
-        val last = if (prefs.lastRunAt > 0) "Dernier passage ${hhmm(prefs.lastRunAt)} · ${prefs.lastRunSummary}" else "Premier passage à venir"
+        val now = System.currentTimeMillis()
+        val startOfDay = java.util.Calendar.getInstance().apply {
+            set(java.util.Calendar.HOUR_OF_DAY, 0); set(java.util.Calendar.MINUTE, 0)
+            set(java.util.Calendar.SECOND, 0); set(java.util.Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        val today = History.all(ctx).filter { it.time >= startOfDay }
+        val packs = today.sumOf { it.opened }
+        val cards = today.sumOf { it.cards.size }
+        // Raretés du jour à partir de R, de la plus haute à la plus basse : « 1 UR · 2 SR · 4 R ».
+        val rarities = listOf("L", "UR", "SR", "R").mapNotNull { r ->
+            today.sumOf { e -> e.cards.count { it.rarity == r } }.takeIf { it > 0 }?.let { "$it $r" }
+        }.joinToString(" · ")
+        val next = nextRun(prefs, now)
+        val nextText = next?.let { "≈ ${hhmm(it)}" } ?: "dès que possible"
+        val packsText = "$packs paquet${if (packs > 1) "s" else ""} aujourd'hui"
+
+        // Résumé court du dernier passage : « 2 paquets, 10 cartes » (le texte complet est trop long pour une ligne).
+        val last = prefs.lastRunSummary.replace(Regex(" (ouverts?|détectées?)"), "").trim().removeSuffix(".")
+        val style = NotificationCompat.InboxStyle()
+            .addLine(bold("Prochain", nextText))
+            .addLine(bold("Dernier", if (prefs.lastRunAt > 0) "${hhmm(prefs.lastRunAt)} · $last" else "aucun pour l'instant"))
+            .addLine(bold("Aujourd'hui", packsText.removeSuffix(" aujourd'hui") + if (cards > 0) " · $cards carte${if (cards > 1) "s" else ""}" else ""))
+        if (rarities.isNotEmpty()) style.addLine(bold("Raretés", rarities))
         val n = NotificationCompat.Builder(ctx, CH_STATUS)
             .setSmallIcon(R.drawable.ic_stat)
             .setColor(ACCENT)
-            .setContentTitle("Ouverture auto · toutes les ${prefs.intervalMinutes} min")
-            .setContentText(last)
+            .setContentTitle("Ouverture auto · toutes les ${every(prefs.intervalMinutes)}")
+            .setContentText("Prochain passage $nextText · $packsText")
+            .setStyle(style)
+            .addAction(action(ctx, NotifActions.RUN, "Ouvrir maintenant"))
+            .addAction(action(ctx, NotifActions.PAUSE, "Pause"))
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setShowWhen(false)
@@ -92,6 +147,26 @@ object Notifs {
             .setContentIntent(openApp(ctx, MainActivity.TAB_AUTO))
             .build()
     }
+
+    /** Relevé des prix en cours : barre de progression (cartes lues / cartes à lire). */
+    fun market(ctx: Context, done: Int, total: Int, retry: Boolean): Notification {
+        channels(ctx)
+        return NotificationCompat.Builder(ctx, CH_RUN)
+            .setSmallIcon(R.drawable.ic_stat)
+            .setColor(ACCENT)
+            .setContentTitle(if (retry) "Relevé des prix · 2e essai" else "Relevé des prix")
+            .setShowWhen(false)
+            .setContentText(if (total <= 0) "Chargement de la Collection" else "$done / $total carte${if (total > 1) "s" else ""}")
+            .setProgress(total.coerceAtLeast(0), done.coerceIn(0, total.coerceAtLeast(0)), total <= 0)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setSilent(true)
+            .setCategory(Notification.CATEGORY_PROGRESS)
+            .setContentIntent(openApp(ctx, MainActivity.TAB_HISTORY))
+            .build()
+    }
+
+    fun cancelMarket(ctx: Context) = NotificationManagerCompat.from(ctx).cancel(ID_MARKET)
 
     fun result(ctx: Context, title: String, text: String) {
         if (!canPost(ctx) || !Prefs(ctx).notifResult) return

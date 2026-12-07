@@ -333,7 +333,6 @@
       } else {
         res.status = "ok"; res.price = p.price; res.label = p.label;
       }
-      progress({ done: results.length });
       await closeDetail(home);
       if (location.pathname !== new URL(home).pathname) { flush(); log("retour à la Collection impossible : arrêt"); return false; }
       return true;
@@ -345,7 +344,10 @@
       if (Date.now() - start > budget) { flush(); log(`temps écoulé : arrêt (${cards.length - results.length} cartes au prochain relevé)`); stop = true; break; }
       const res = { rarity: c.rarity, name: c.name, status: "notfound", price: null, label: "" };
       results.push(res);
-      if (!(await readCard(c, res, 1))) { stop = true; break; }
+      const go = await readCard(c, res, 1);
+      // Progression (barre dans l'appli et dans la notification) : après chaque carte, lue ou non.
+      progress({ done: results.length, total: cards.length });
+      if (!go) { stop = true; break; }
     }
     // Deuxième essai (1.5.4) pour les cartes non lues, s'il reste du temps : la plupart des échecs
     // sont passagers (liste pas encore filtrée, fiche lente à charger).
@@ -353,9 +355,13 @@
     if (!stop && failed.length) {
       flush();
       log(`2e essai pour ${failed.length} carte(s) non lue(s)`);
-      for (const res of failed) {
+      progress({ done: 0, total: failed.length, retry: true });
+      for (let i = 0; i < failed.length; i++) {
+        const res = failed[i];
         if (Date.now() - start > budget) { flush(); log("temps écoulé : 2e essai interrompu"); break; }
-        if (!(await readCard(res, res, 2))) break;
+        const go = await readCard(res, res, 2);
+        progress({ done: i + 1, total: failed.length, retry: true });
+        if (!go) break;
       }
     }
     flush();

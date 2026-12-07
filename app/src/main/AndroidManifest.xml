@@ -34,6 +34,9 @@
             </intent-filter>
         </activity>
 
+        <!-- Boutons de la notification permanente (non exporté : appelé seulement par l'appli). -->
+        <receiver android:name=".NotifActions" android:exported="false" />
+
         <!-- Service de premier plan de WorkManager : notification non effaçable
              pendant qu'une ouverture tourne en arrière-plan. -->
         <service

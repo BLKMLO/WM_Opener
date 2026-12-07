@@ -188,11 +188,13 @@ object AutoOpener {
                 view.evaluateJavascript(script, null)
             }
         }
-        h.webView.loadUrl(MARKET_URL)
-        val r = withTimeoutOrNull(MARKET_TIMEOUT_MS) { done.await() }
-            ?: JSONObject().put("ok", false).put("reason", "timeout")
-        h.destroy()
-        return r
+        // try/finally : si Android arrête la tâche (coroutine annulée), la page cachée est quand même
+        // détruite, au lieu de continuer à tourner sans personne pour lire son bilan (1.5.6).
+        try {
+            h.webView.loadUrl(MARKET_URL)
+            return withTimeoutOrNull(MARKET_TIMEOUT_MS) { done.await() }
+                ?: JSONObject().put("ok", false).put("reason", "timeout")
+        } finally { h.destroy() }
     }
 
     /** Les fiches des cartes s'ouvrent depuis la Collection (onglet « Marché » = dernier prix). */
@@ -228,30 +230,33 @@ object AutoOpener {
                 view.evaluateJavascript(script, null)
             }
         }
-        webView.loadUrl(prefs.pullsUrl)
-
-        val deadline = System.currentTimeMillis() + TIMEOUT_MS
-        suspend fun await(): JSONObject =
-            withTimeoutOrNull((deadline - System.currentTimeMillis()).coerceAtLeast(1)) { done.await() }
-                ?: last?.takeIf { it.optInt("opened") > 0 }?.put("ok", true)?.put("partial", true)
-                ?: JSONObject().put("ok", false).put("reason", "timeout")
-
-        var result = await()
-        // Écran des cartes resté bloqué (carte jamais chargée…) : on recharge la page une fois et
-        // on reprend. Le site garde le paquet ouvert ; le script termine la révélation en cours.
-        if (result.optBoolean("stuckReveal") && deadline - System.currentTimeMillis() > 60_000) {
-            val first = result
-            openedBefore = first.optInt("opened")
-            last = null
-            done = CompletableDeferred()
-            script = buildScript(context, prefs, "open", (prefs.maxPacks - openedBefore).coerceAtLeast(1))
-            injected = false
+        try {
             webView.loadUrl(prefs.pullsUrl)
-            result = merge(first, await())
-        }
 
-        h.destroy()
-        return result
+            val deadline = System.currentTimeMillis() + TIMEOUT_MS
+            suspend fun await(): JSONObject =
+                withTimeoutOrNull((deadline - System.currentTimeMillis()).coerceAtLeast(1)) { done.await() }
+                    ?: last?.takeIf { it.optInt("opened") > 0 }?.put("ok", true)?.put("partial", true)
+                    ?: JSONObject().put("ok", false).put("reason", "timeout")
+
+            var result = await()
+            // Écran des cartes resté bloqué (carte jamais chargée…) : on recharge la page une fois et
+            // on reprend. Le site garde le paquet ouvert ; le script termine la révélation en cours.
+            if (result.optBoolean("stuckReveal") && deadline - System.currentTimeMillis() > 60_000) {
+                val first = result
+                openedBefore = first.optInt("opened")
+                last = null
+                done = CompletableDeferred()
+                script = buildScript(context, prefs, "open", (prefs.maxPacks - openedBefore).coerceAtLeast(1))
+                injected = false
+                webView.loadUrl(prefs.pullsUrl)
+                result = merge(first, await())
+            }
+            return result
+        } finally {
+            // Même si Android arrête le passage : plus aucun clic après la fin de la tâche (1.5.6).
+            h.destroy()
+        }
     }
 
     /** Réunit les bilans de deux tentatives (avant / après rechargement de la page). */

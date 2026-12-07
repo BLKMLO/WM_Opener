@@ -1,3 +1,14 @@
+## WM Opener 1.5.6
+
+- **Notification permanente plus petite et colorée** : une seule ligne (« ● AUTO  4 paquets », heure du prochain passage) et une barre aux couleurs des raretés obtenues aujourd'hui. Plus de boutons, plus de texte déplié.
+- Corrections trouvées par une nouvelle passe (analyse Lint, tests de cas limites, maquette « hostile » du site) :
+  - Si Android arrêtait un passage en cours, la page cachée continuait de tourner sans rien enregistrer, et un autre passage pouvait démarrer en même temps. Elle est maintenant fermée dans tous les cas.
+  - Prix : une fiche affichant « Prix moyen — » avec « prix reporté » aurait donné « 0 W » au lieu d'« aucune vente ».
+  - Barre des raretés : une Légendaire au milieu de nombreuses communes restait visible (largeur minimale par rareté).
+  - Toutes les notifications passent par une seule fonction qui vérifie l'autorisation (5 alertes Lint levées).
+
+---
+
 ## WM Opener 1.5.5
 
 - **Notification permanente redessinée** : repliée, elle donne le prochain passage et les paquets du jour. Dépliée : prochain passage, dernier passage (« 13:50 · 2 paquets, 10 cartes »), bilan du jour, raretés obtenues (« 1 L · 1 UR · 2 SR »). Deux boutons : **Ouvrir maintenant** et **Pause**.

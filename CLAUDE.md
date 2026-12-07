@@ -224,6 +224,17 @@ Préférences : ne jamais inventer de chiffre, signaler les données manquantes,
   de `runVisible` annulable (`releaseBusy`) ; showStatus après enqueueChain. Rendu des notifications : test
   `ScreenshotTest.notifications` → app/build/notifications.png (modèles Robolectric, couleurs approximatives).
 
+- 2026-12-07 : retour de l'utilisatrice sur la 1.5.5 : notification « plus belle, plus colorée, pas plus verbeuse », plus petite,
+  **sans boutons**. 1.5.6 (versionCode 20) : `layout/notif_status.xml` (RemoteViews, carte sombre `notif_card`, polices
+  système) en `DecoratedCustomViewStyle`, sans vue dépliée : « ● AUTO » (accent) + « N paquets », « → HH:MM » (prochain),
+  barre `Notifs.rarityBar()` (bitmap, segments par rareté du jour, largeur minimale 36 px). `NotifActions` supprimé.
+  Passe de bugs par une autre méthode : Lint (5 MissingPermission → `Notifs.post()` unique ; le reste = style),
+  avertissements du compilateur (aucun dans l'appli), tests de cas limites `EdgeCaseTest` (barre, clés de prix, nextRun,
+  historique corrompu, cartes sans nom), maquette Playwright « hostile » (textes réels de l'onglet Marché, milliers en
+  espace fine, fiche qui ne se ferme pas, /login, vérification) : « PRIX MOYEN · COMMUN — … prix reporté … VENTES 0 » lisait
+  0 W → libellés sans tiret ni « prix reporté ». Scénarios d'interruption : `runHeadless`/`readMarket` détruisent la
+  WebView dans un `finally` (avant : WebView laissée en vie si la coroutine était annulée). Rendu : docs/screenshots/notification.png.
+
 ## À faire / pistes
 - Ajuster `market.js` d'après le compte rendu « Valeur sur le Marché › détails » envoyé par l'utilisatrice.
 - Ajuster les regex par défaut quand l'utilisatrice enverra la sortie du Diagnostic ou d'« Ouvrir ici »

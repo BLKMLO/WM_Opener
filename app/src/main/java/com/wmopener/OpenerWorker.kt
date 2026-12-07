@@ -45,13 +45,12 @@ class OpenerWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx
             try {
                 // Barre de progression : notification du service de premier plan (ou simple
                 // notification si Android le refuse), et progression lue par l'appli (WorkInfo).
-                val nm = androidx.core.app.NotificationManagerCompat.from(ctx)
                 if (prefs.notifRun && !(try { setForeground(marketFg(0, 0)); true } catch (_: Exception) { false }))
-                    runCatching { nm.notify(Notifs.ID_MARKET, Notifs.market(ctx, 0, 0, false)) }
+                    Notifs.post(ctx, Notifs.ID_MARKET, Notifs.market(ctx, 0, 0, false))
                 val r = withContext(Dispatchers.Main) {
                     AutoOpener.readMarket(ctx, inputData.getBoolean(KEY_FORCE, false)) { done, total, retry ->
                         setProgressAsync(workDataOf(P_DONE to done, P_TOTAL to total, P_RETRY to retry))
-                        if (prefs.notifRun) runCatching { nm.notify(Notifs.ID_MARKET, Notifs.market(ctx, done, total, retry)) }
+                        if (prefs.notifRun) Notifs.post(ctx, Notifs.ID_MARKET, Notifs.market(ctx, done, total, retry))
                     }
                 }
                 AutoOpener.recordMarket(ctx, r)
@@ -86,9 +85,7 @@ class OpenerWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx
             val report = withContext(Dispatchers.Main) {
                 AutoOpener.runHeadless(ctx) { n ->
                     // Mise à jour de la notification du service (même identifiant).
-                    if (foreground) runCatching {
-                        androidx.core.app.NotificationManagerCompat.from(ctx).notify(Notifs.ID_RUN, Notifs.running(ctx, n))
-                    }
+                    if (foreground) Notifs.post(ctx, Notifs.ID_RUN, Notifs.running(ctx, n))
                 }
             }
             val summary = AutoOpener.record(ctx, report, "auto")

@@ -44,6 +44,13 @@ object Notifs {
     private fun canPost(ctx: Context) = Build.VERSION.SDK_INT < 33 ||
         ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
 
+    /** Seul point d'affichage des notifications : autorisation vérifiée, refus d'Android sans plantage. */
+    @android.annotation.SuppressLint("MissingPermission")
+    fun post(ctx: Context, id: Int, n: Notification) {
+        if (!canPost(ctx)) return
+        try { NotificationManagerCompat.from(ctx).notify(id, n) } catch (_: SecurityException) { }
+    }
+
     private fun openApp(ctx: Context, tab: String) = PendingIntent.getActivity(
         ctx, tab.hashCode(),
         Intent(ctx, MainActivity::class.java).putExtra(MainActivity.EXTRA_TAB, tab)
@@ -53,11 +60,6 @@ object Notifs {
 
     private fun hhmm(t: Long) = SimpleDateFormat("HH:mm", Locale.FRANCE).format(Date(t))
 
-    private fun every(min: Long) = when {
-        min % 60 == 0L -> "${min / 60} h"
-        else -> "$min min"
-    }
-
     /** Prochain passage estimé (null si inconnu) : noté à la programmation, sinon dernier passage + intervalle. */
     fun nextRun(prefs: Prefs, now: Long = System.currentTimeMillis()): Long? = when {
         prefs.nextRunAt > now -> prefs.nextRunAt
@@ -65,60 +67,92 @@ object Notifs {
         else -> null
     }
 
-    private fun bold(label: String, rest: String): CharSequence = android.text.SpannableStringBuilder().apply {
-        append(label, android.text.style.StyleSpan(android.graphics.Typeface.BOLD), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-        append("  ").append(rest)
-    }
-
-    /** Bouton d'action de la notification permanente (« Ouvrir maintenant », « Pause »). */
-    private fun action(ctx: Context, act: String, title: String) = NotificationCompat.Action.Builder(
-        0, title,
-        PendingIntent.getBroadcast(ctx, act.hashCode(),
-            Intent(ctx, NotifActions::class.java).setAction(act),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-    ).build()
+    /** Couleurs des raretés (celles du site), de la plus basse à la plus haute. */
+    private val RARITY_COLORS = mapOf(
+        "C" to 0xFFB8F2D5.toInt(), "PC" to 0xFFB1CFF2.toInt(), "R" to 0xFFC6A7F2.toInt(),
+        "SR" to 0xFFED6FA3.toInt(), "UR" to 0xFFFA9931.toInt(), "L" to 0xFFFFE144.toInt(),
+    )
 
     /**
-     * Notification permanente, tant que le mode automatique est actif. Repliée : prochain passage et
-     * paquets du jour. Dépliée : dernier passage, prochain passage, bilan du jour par rareté. Boutons
-     * « Ouvrir maintenant » et « Pause ».
+     * Barre des cartes du jour : un segment par rareté, proportionnel au nombre de cartes (comme la
+     * barre de l'onglet Auto). Dessinée en image : les RemoteViews ne savent pas régler des poids.
+     */
+    fun rarityBar(counts: Map<String, Int>, w: Int = 1000, h: Int = 14): android.graphics.Bitmap {
+        val bmp = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
+        val c = android.graphics.Canvas(bmp)
+        val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+        val r = h / 2f
+        // Coins arrondis de toute la barre.
+        val clip = android.graphics.Path().apply { addRoundRect(0f, 0f, w.toFloat(), h.toFloat(), r, r, android.graphics.Path.Direction.CW) }
+        c.clipPath(clip)
+        val total = counts.values.sum()
+        if (total == 0) {
+            paint.color = 0xFF2E3431.toInt()
+            c.drawRect(0f, 0f, w.toFloat(), h.toFloat(), paint)
+            return bmp
+        }
+        val gap = 4f
+        var x = 0f
+        val parts = History.RARITY_ORDER.filter { (counts[it] ?: 0) > 0 }
+        // Largeur minimale par rareté présente : une Légendaire parmi 250 communes reste visible.
+        val minW = 36f
+        val free = (w - minW * parts.size).coerceAtLeast(0f)
+        parts.forEachIndexed { i, rar ->
+            val width = minW + free * (counts[rar] ?: 0) / total.toFloat()
+            paint.color = RARITY_COLORS[rar] ?: 0xFF59625D.toInt()
+            c.drawRect(x, 0f, x + width - if (i < parts.size - 1) gap else 0f, h.toFloat(), paint)
+            x += width
+        }
+        return bmp
+    }
+
+    private fun span(sb: android.text.SpannableStringBuilder, text: String, color: Int, bold: Boolean = false) {
+        val start = sb.length
+        sb.append(text)
+        sb.setSpan(android.text.style.ForegroundColorSpan(color), start, sb.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        if (bold) sb.setSpan(android.text.style.StyleSpan(android.graphics.Typeface.BOLD), start, sb.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+    }
+
+    /**
+     * Notification permanente, compacte (une ligne et une barre, sans boutons) : « ● AUTO  17 paquets »,
+     * l'heure du prochain passage, et la barre des cartes du jour aux couleurs des raretés.
      */
     fun showStatus(ctx: Context) {
         val prefs = Prefs(ctx)
         if (!prefs.autoEnabled || !prefs.notifStatus) { cancelStatus(ctx); return }
         if (!canPost(ctx)) return
         channels(ctx)
-        val now = System.currentTimeMillis()
         val startOfDay = java.util.Calendar.getInstance().apply {
             set(java.util.Calendar.HOUR_OF_DAY, 0); set(java.util.Calendar.MINUTE, 0)
             set(java.util.Calendar.SECOND, 0); set(java.util.Calendar.MILLISECOND, 0)
         }.timeInMillis
         val today = History.all(ctx).filter { it.time >= startOfDay }
         val packs = today.sumOf { it.opened }
-        val cards = today.sumOf { it.cards.size }
-        // Raretés du jour à partir de R, de la plus haute à la plus basse : « 1 UR · 2 SR · 4 R ».
-        val rarities = listOf("L", "UR", "SR", "R").mapNotNull { r ->
-            today.sumOf { e -> e.cards.count { it.rarity == r } }.takeIf { it > 0 }?.let { "$it $r" }
-        }.joinToString(" · ")
-        val next = nextRun(prefs, now)
-        val nextText = next?.let { "≈ ${hhmm(it)}" } ?: "dès que possible"
-        val packsText = "$packs paquet${if (packs > 1) "s" else ""} aujourd'hui"
+        val counts = History.RARITY_ORDER.associateWith { r -> today.sumOf { e -> e.cards.count { it.rarity == r } } }
+        val next = nextRun(prefs)
+        val packsText = "$packs paquet${if (packs > 1) "s" else ""}"
 
-        // Résumé court du dernier passage : « 2 paquets, 10 cartes » (le texte complet est trop long pour une ligne).
-        val last = prefs.lastRunSummary.replace(Regex(" (ouverts?|détectées?)"), "").trim().removeSuffix(".")
-        val style = NotificationCompat.InboxStyle()
-            .addLine(bold("Prochain", nextText))
-            .addLine(bold("Dernier", if (prefs.lastRunAt > 0) "${hhmm(prefs.lastRunAt)} · $last" else "aucun pour l'instant"))
-            .addLine(bold("Aujourd'hui", packsText.removeSuffix(" aujourd'hui") + if (cards > 0) " · $cards carte${if (cards > 1) "s" else ""}" else ""))
-        if (rarities.isNotEmpty()) style.addLine(bold("Raretés", rarities))
+        val left = android.text.SpannableStringBuilder().also {
+            span(it, "● AUTO", ACCENT, bold = true)
+            span(it, "   $packsText", 0xFF8A958F.toInt())
+        }
+        val right = android.text.SpannableStringBuilder().also {
+            span(it, "→ ", 0xFF59625D.toInt())
+            span(it, next?.let(::hhmm) ?: "bientôt", 0xFFF2F4F3.toInt(), bold = true)
+        }
+        val views = android.widget.RemoteViews(ctx.packageName, R.layout.notif_status).apply {
+            setTextViewText(R.id.nLeft, left)
+            setTextViewText(R.id.nRight, right)
+            setImageViewBitmap(R.id.nBar, rarityBar(counts))
+        }
         val n = NotificationCompat.Builder(ctx, CH_STATUS)
             .setSmallIcon(R.drawable.ic_stat)
             .setColor(ACCENT)
-            .setContentTitle("Ouverture auto · toutes les ${every(prefs.intervalMinutes)}")
-            .setContentText("Prochain passage $nextText · $packsText")
-            .setStyle(style)
-            .addAction(action(ctx, NotifActions.RUN, "Ouvrir maintenant"))
-            .addAction(action(ctx, NotifActions.PAUSE, "Pause"))
+            // Textes repris par l'écran de verrouillage et l'accessibilité (la vue personnalisée les remplace ailleurs).
+            .setContentTitle("Ouverture auto · $packsText aujourd'hui")
+            .setContentText("Prochain passage ${next?.let { "≈ " + hhmm(it) } ?: "bientôt"}")
+            .setCustomContentView(views)
+            .setStyle(NotificationCompat.DecoratedCustomViewStyle())
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setShowWhen(false)
@@ -126,7 +160,7 @@ object Notifs {
             .setCategory(Notification.CATEGORY_STATUS)
             .setContentIntent(openApp(ctx, MainActivity.TAB_AUTO))
             .build()
-        NotificationManagerCompat.from(ctx).notify(ID_STATUS, n)
+        post(ctx, ID_STATUS, n)
     }
 
     fun cancelStatus(ctx: Context) = NotificationManagerCompat.from(ctx).cancel(ID_STATUS)
@@ -181,7 +215,7 @@ object Notifs {
             .setSilent(true)          // ni son ni vibration : l'appli travaille en silence
             .setAutoCancel(true)
             .build()
-        NotificationManagerCompat.from(ctx).notify(ID_RESULT, n)
+        post(ctx, ID_RESULT, n)
     }
 
     /** Alerte carte UR ou L : notification sonore (contrairement aux autres), indépendante de « Résultats ». */
@@ -207,6 +241,6 @@ object Notifs {
             .setAutoCancel(true)
             .build()
         // Identifiant propre à chaque alerte : deux alertes rapprochées restent visibles toutes les deux.
-        NotificationManagerCompat.from(ctx).notify(ID_RARE + (System.currentTimeMillis() / 1000 % 100000).toInt() * 10, n)
+        post(ctx, ID_RARE + (System.currentTimeMillis() / 1000 % 100000).toInt() * 10, n)
     }
 }

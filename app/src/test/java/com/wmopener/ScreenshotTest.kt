@@ -94,7 +94,10 @@ class ScreenshotTest {
         val status = org.robolectric.Shadows.shadowOf(nm).getNotification(Notifs.ID_STATUS)
         val box = android.widget.LinearLayout(ctx).apply { orientation = android.widget.LinearLayout.VERTICAL; setBackgroundColor(0xFF303030.toInt()); setPadding(24, 24, 24, 24) }
         val b = android.app.Notification.Builder.recoverBuilder(ctx, status)
-        box.addView(b.createBigContentView().apply(ctx, box))
+        box.addView(b.createContentView().apply(ctx, box))
+        // Fond clair : la carte garde ses couleurs quel que soit le thème du volet.
+        box.addView(android.widget.FrameLayout(ctx).apply { setBackgroundColor(0xFFF2F2F2.toInt()); setPadding(24, 24, 24, 24)
+            addView(status.contentView.apply(ctx, this)) })
         box.addView(android.view.View(ctx), android.widget.LinearLayout.LayoutParams(1, 40))
         box.addView(android.app.Notification.Builder.recoverBuilder(ctx, Notifs.market(ctx, 12, 40, false)).createContentView().apply(ctx, box))
         val w = 1080

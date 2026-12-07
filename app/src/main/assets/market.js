@@ -52,8 +52,10 @@
     return /^\d{1,9}$/.test(d) ? parseInt(d, 10) : null;
   };
   // Du plus précis au plus vague ; « Évolution des prix » (titre du graphique) n'est pas un prix.
-  const LABELS = ["prix moyen", "dernier prix", "derni[èe]re vente", "dernier achat", "vendue? (?:pour|à|a)", "(?<!des )prix(?! moyen)"];
-  const reLabels = LABELS.map((l) => new RegExp("(" + l + ")[^\\d]{0,40}?" + NUM, "i"));
+  // « prix reporté » n'est pas un libellé de prix (1.5.6). Un tiret (« PRIX MOYEN · COMMUN — ») veut dire
+  // « pas de prix » : le nombre suivant (PLUS BAS, VENTES 0…) n'est pas pris (avant : « 0 W » au lieu d'« aucune vente »).
+  const LABELS = ["prix moyen", "dernier prix", "derni[èe]re vente", "dernier achat", "vendue? (?:pour|à|a)", "(?<!des )prix(?! moyen| report)"];
+  const reLabels = LABELS.map((l) => new RegExp("(" + l + ")[^\\d—–]{0,40}?" + NUM, "i"));
   const reW = new RegExp(NUM + "\\s*W\\b");
   const NONE = /aucune vente|jamais (?:été )?vendue?|pas encore (?:de vente|vendue?)|aucune transaction|aucun prix|pas de prix|no sales?/i;
 
